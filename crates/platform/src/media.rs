@@ -1,6 +1,7 @@
 //! What is playing, from whichever app plays it.
 use crate::image::{self, Pixels};
 use crate::Post;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::time::Instant;
@@ -154,6 +155,26 @@ impl Drop for Transport {
 
 const TICKS: f64 = 1e7;
 
+/// Films and other videos are left out. After a change send `Cmd::Sessions`.
+pub static ONLY_MUSIC: AtomicBool = AtomicBool::new(true);
+/// YouTube Music is an app of its own on this PC. Until that is known, better leave out too much than let a film in.
+/// After a change send `Cmd::Sessions`.
+pub static INSTALLED: AtomicBool = AtomicBool::new(true);
+
+fn wanted(s: &Session) -> bool {
+    if !ONLY_MUSIC.load(Relaxed) {
+        return true;
+    }
+    let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) else { return false };
+    let text = |t: Result<HSTRING>| t.map(|t| t.to_string()).unwrap_or_default();
+    let (app, title, artist, album) = (text(s.SourceAppUserModelId()), text(p.Title()), text(p.Artist()), text(p.AlbumTitle()));
+    let sound = smooth_core::songs::Sound { app: &app, title: &title, artist: &artist, album: &album };
+    smooth_core::songs::is_music(&sound, &crate::wins::titles(), INSTALLED.load(Relaxed))
+}
+fn plays(s: &Session) -> bool {
+    s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|p| p == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+}
+
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     let s = r.OpenReadAsync().ok()?.join().ok()?;
     let n = s.Size().ok()?;
@@ -246,7 +267,10 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let mut transports = Vec::new();
         let mut players = Vec::new();
         let mut sequence = 0;
+        let mut sources = 0;
         let mut all: Vec<Session> = vec![];
+        // Whether the one that is followed is to be shown.
+        let mut good = true;
         loop {
             if cmd == Cmd::Sessions {
                 all = m.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
@@ -272,13 +296,31 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 }
             }
             let name = |s: &Session| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
-            if cmd == Cmd::Other && all.len() > 1 {
-                let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
-                picked = Some(name(&all[(at + 1) % all.len()]));
+            let only = ONLY_MUSIC.load(Relaxed);
+            let choose = matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() || only && cmd == Cmd::Players;
+            let fit: Vec<Session> = if choose { all.iter().filter(|s| wanted(s)).cloned().collect() } else { vec![] };
+            if choose {
+                sources = fit.len();
             }
-            if matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() {
-                let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
+            if cmd == Cmd::Other && fit.len() > 1 {
+                let at = watch.as_ref().and_then(|w| fit.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
+                picked = Some(name(&fit[(at + 1) % fit.len()]));
+            }
+            if choose {
+                let usual = || {
+                    let current = m.GetCurrentSession().ok();
+                    if !only {
+                        return current;
+                    }
+                    // What plays comes first, then what Windows thinks is current. A browser may come to play music later on.
+                    let first = fit.iter().find(|s| plays(s)).or(fit.iter().find(|s| Some(*s) == current.as_ref())).or(fit.first());
+                    first.cloned().or(current)
+                };
+                let chosen = picked.as_ref().and_then(|p| fit.iter().find(|s| name(s) == *p).cloned()).or_else(usual);
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
+                if same && only {
+                    good = watch.as_ref().is_some_and(|w| wanted(&w.session));
+                }
                 if !same {
                     watch = chosen.and_then(|c| Watch::new(c, &own).ok());
                     cmd = Cmd::Song;
@@ -294,6 +336,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     _ => Ok(()),
                 };
                 if cmd == Cmd::Song {
+                    good = wanted(s);
                     if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {
                         let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
                         let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
@@ -308,7 +351,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             } else {
                 song = Default::default();
             }
-            let now = watch.as_ref().and_then(|w| read(&w.session, &song, all.len()).ok()).filter(|t| !t.title.is_empty());
+            let now = watch.as_ref().and_then(|w| read(&w.session, &song, sources).ok()).filter(|t| good && !t.title.is_empty());
             if now != last {
                 last = now.clone();
                 post(now);

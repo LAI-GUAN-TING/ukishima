@@ -1,5 +1,11 @@
 # Changes
 
+## Ukishima 安全版 19 (2026-12-29)
+
+First public version, based on Smooth 0.6.0. What was changed is in [SAFE.md](SAFE.md) and the [README](README.md).
+
+Everything below is the history of [Smooth](https://github.com/fursonek/smooth) up to that point.
+
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 

@@ -11,6 +11,16 @@ pub struct Town {
     pub lon: f64,
 }
 
+impl Town {
+    /// Not a town but wherever the PC is. The place itself is never kept here.
+    pub fn here() -> Town {
+        Town { name: "目前位置".into(), region: "由 Windows 定位".into(), lat: 0.0, lon: 0.0 }
+    }
+    pub fn is_here(&self) -> bool {
+        *self == Town::here()
+    }
+}
+
 /// Open-Meteo's geocoding answer: every town of that name, so the user can pick.
 pub fn towns(json: &str) -> Vec<Town> {
     let v: Value = serde_json::from_str(json).unwrap_or_default();

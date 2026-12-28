@@ -89,7 +89,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {
-                v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
+                v = vec![i(g::DOWNLOAD, tr("Update Ukishima"), Act::Open(What::Update)), None];
             }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
@@ -101,6 +101,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
             v
+        }
+        Menu::Song(n) => {
+            let Some(s) = st.cfg.home.songs.get(*n) else { return vec![] };
+            vec![i(g::PLAY, tr("Play"), Act::Play(s.clone())), i(g::COPY, "複製連結", Act::Copy(s.address())), None, bad(g::DELETE, "從面板移除", Act::SongDelete(*n))]
         }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
@@ -137,6 +141,14 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(if x.pinned { g::UNPIN } else { g::PIN }, if x.pinned { tr("Unpin") } else { tr("Keep") }, Act::StashPin(*id)),
                 None,
             ];
+            let files = match &x.kind {
+                StashKind::Files(f) => f.clone(),
+                StashKind::Image(p) => vec![p.clone()],
+                _ => vec![],
+            };
+            if !files.is_empty() && st.apps.iter().any(|a| a.name == "LocalSend") {
+                v.push(i(g::CAST, "用 LocalSend 傳到手機", Act::Phone(files)));
+            }
             match &x.kind {
                 StashKind::Files(f) => {
                     if let Some(f) = f.first() {

@@ -96,6 +96,35 @@ pub struct ScreenTime {
     pub days: BTreeMap<String, BTreeMap<String, i64>>,
 }
 
+/// How long somebody has kept at it, by day.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FocusLog {
+    /// Day → seconds, and how many sessions were seen through.
+    pub days: BTreeMap<String, (i64, u32)>,
+}
+impl FocusLog {
+    pub fn add(&mut self, day: Date, secs: i64, done: bool) {
+        // Started by mistake.
+        if secs < 60 {
+            return;
+        }
+        let d = self.days.entry(day.key()).or_default();
+        d.0 += secs;
+        d.1 += done as u32;
+        let oldest = day.add(-400).key();
+        self.days.retain(|k, _| *k >= oldest);
+    }
+    pub fn on(&self, day: Date) -> (i64, u32) {
+        self.days.get(&day.key()).copied().unwrap_or_default()
+    }
+    /// Days in a row up to this one, which may still be ahead of its first session.
+    pub fn streak(&self, day: Date) -> usize {
+        let from = if self.on(day).0 > 0 { 0 } else { 1 };
+        (from..400i64).take_while(|n| self.on(day.add(-n)).0 > 0).count()
+    }
+}
+
 impl ScreenTime {
     pub fn add(&mut self, day: Date, app: &str, secs: i64) {
         *self.days.entry(day.key()).or_default().entry(app.to_string()).or_default() += secs;
@@ -113,12 +142,13 @@ impl ScreenTime {
     }
 }
 
-/// Smooth is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
+/// Ukishima is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
 pub fn forget(dir: &Path) {
-    for f in ["claude.json", "crash.txt", "update.json", "timer.json"] {
+    for f in ["claude.json", "crash.txt", "update.json", "timer.json", "ytm"] {
         let _ = std::fs::remove_file(dir.join(f));
     }
     let _ = std::fs::remove_dir_all(dir.join("calendars"));
+    let _ = std::fs::remove_dir_all(dir.join("covers"));
     // Only goes if nothing is left in it.
     let _ = std::fs::remove_dir(dir);
 }
@@ -132,6 +162,20 @@ mod tests {
         assert_eq!((t.now(1002), t.now(990), t.now(1090)), (Some(88_000), Some(90_000), None));
         assert_eq!(KeptTimer { paused: true, ..t }.now(5000), Some(90_000));
         assert_eq!(KeptTimer::default().now(0), None);
+    }
+    #[test]
+    fn focus_adds_up() {
+        let day = Date { y: 2026, m: 3, d: 1 };
+        let mut l = FocusLog::default();
+        l.add(day, 30, true);
+        assert_eq!((l.on(day), l.streak(day)), ((0, 0), 0));
+        l.add(day.add(-1), 1500, true);
+        l.add(day.add(-2), 600, false);
+        l.add(day.add(-4), 600, true);
+        assert_eq!(l.streak(day), 2);
+        l.add(day, 1500, true);
+        l.add(day, 300, false);
+        assert_eq!((l.on(day), l.streak(day)), ((1800, 1), 3));
     }
     #[test]
     fn forgets_only_what_is_not_the_users() {

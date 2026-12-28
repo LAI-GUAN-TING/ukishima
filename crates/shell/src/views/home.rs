@@ -3,23 +3,37 @@ use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
+use smooth_core::color::Color;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
+/// From the edge of the panel to the big picture, and to everything else.
+const EDGE: f32 = 12.0;
 const PAD: f32 = 18.0;
-const LIST: f32 = 186.0;
+/// Three things kept and the buttons under them.
+const LIST: f32 = 172.0;
+const TABS: f32 = 40.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes), (h.calendar, Tab::Day), (h.timer, Tab::Clock)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
-    t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
+    t.iter().copied().find(|x| *x == st.tab).or(t.first().copied()).filter(|_| st.tab != Tab::Shut)
+}
+fn named(t: Tab) -> (char, &'static str) {
+    match t {
+        Tab::Stash => (g::STASH, tr("Stash")),
+        Tab::Todo => (g::TODO, tr("To do")),
+        Tab::Notes => (g::BELL, tr("Notifications")),
+        Tab::Day => (g::CALENDAR, tr("Calendar")),
+        Tab::Clock | Tab::Shut => (g::TIMER, tr("Timer")),
+    }
 }
 fn weeks(st: &State) -> usize {
     if !st.month {
@@ -38,94 +52,322 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
+fn playing(st: &State) -> Option<&smooth_platform::media::Track> {
+    st.track.as_ref().filter(|_| st.cfg.home.media)
+}
+/// What is still to come today.
+fn coming(st: &State) -> Option<String> {
+    let list = st.agenda(st.today());
+    let (start, _, title, ..) = list.iter().find(|e| e.0 >= st.now && minutes(e.0) != 0)?;
+    Some(format!("{}  {title}", clock(minutes(*start), st.h24())))
+}
+fn hero(st: &State) -> f32 {
+    if playing(st).is_some() {
+        14.0 + 40.0 + 12.0 + 92.0 + if lyrics(st).is_some() { 64.0 } else { 0.0 } + 12.0 + 18.0 + 12.0
+    } else {
+        14.0 + 50.0 + 22.0 + if coming(st).is_some() { 24.0 } else { 0.0 } + if st.cfg.home.media { 46.0 } else { 0.0 } + 14.0
+    }
+}
+/// How far down the part about music goes.
+pub fn top(st: &State) -> f32 {
+    EDGE + hero(st)
+}
+/// How tall the open tab is.
+fn open_height(st: &State, t: Tab) -> f32 {
+    match t {
+        Tab::Day => 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0,
+        Tab::Clock => 52.0 + 10.0 + 112.0,
+        _ => LIST,
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let h = &st.cfg.home;
-    let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
+    let mut y = EDGE + hero(st) + EDGE;
+    if !tabs(st).is_empty() {
+        y += TABS + 10.0 - 2.0;
     }
-    if h.timer {
-        y += 52.0 + 10.0;
-    }
-    if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
-    }
-    if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+    if let Some(t) = tab(st) {
+        y += 10.0 + open_height(st, t) + 4.0;
     }
     (W, y.min(ctx.h - 24.0))
 }
 
+/// What is written on a colour.
+pub(super) fn ink(on: Color) -> Color {
+    let dark = smooth_core::color::rgb(0x111114);
+    if on.contrast(Color::WHITE) > on.contrast(dark) {
+        Color::WHITE
+    } else {
+        dark
+    }
+}
+
+/// Everything in the panel that has a colour has the same one.
+fn dye(ui: &mut Ui) {
+    let tint = music_color(ui.st);
+    (ui.c.accent, ui.c.on_accent) = (tint, ink(tint));
+}
 pub fn draw(ui: &mut Ui) {
+    dye(ui);
+    let st = ui.st;
+    let area = ui.p.area();
+    let tint = music_color(st);
+    // The whole panel takes a little of the colour of the cover.
+    ui.p.fill_gradient(area, 28.0, &[(0.0, tint.alpha(0.2)), (1.0, tint.alpha(0.05))], false);
+    let mut a = area.inset(EDGE, EDGE);
+    let r = a.cut_top(hero(st));
+    match playing(st) {
+        Some(_) => song(ui, r, tint),
+        None => rest(ui, r, tint),
+    }
+    let list = tabs(st);
+    if list.is_empty() {
+        return;
+    }
+    let on = tab(st);
+    // The panel grows away from the bar. On that side the icons stay where they are, whatever is open.
+    if st.cfg.bar.edge == smooth_core::config::Edge::Bottom {
+        strip(ui, a.cut_bottom(TABS), &list, on, tint);
+    } else {
+        a.cut_top(8.0);
+        strip(ui, a.cut_top(TABS), &list, on, tint);
+    }
+    a.cut_top(10.0);
+    let Some(on) = on else { return };
+    let mut a = rect(area.x + PAD, a.y, area.w - 2.0 * PAD, a.h.min(open_height(st, on)));
+    if matches!(on, Tab::Day | Tab::Clock) {
+        ui.out.body = Some((a, open_height(st, on)));
+        return;
+    }
+    if on == Tab::Todo {
+        ui.field(a.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+        a.cut_bottom(6.0);
+    }
+    let rows = rows(st, on);
+    if rows > 0 {
+        let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
+        ui.out.body = Some((a, rows as f32 * row_height(on) + extra));
+        return;
+    }
+    match on {
+        Tab::Stash => ui.empty(a, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+        Tab::Todo => ui.empty(a, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+        Tab::Notes if st.notes_denied => {
+            ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+            let b = rect(a.cx() - 80.0, a.bottom() - 40.0, 160.0, 32.0);
+            ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+        }
+        _ => ui.empty(a, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+    }
+}
+
+/// The row of icons. Only the open one says its name; the colour under it glides along.
+fn strip(ui: &mut Ui, r: Rect, list: &[Tab], on: Option<Tab>, tint: Color) {
     let (st, c) = (ui.st, ui.c);
-    let h = &st.cfg.home;
-    let mut a = ui.p.area().inset(PAD, PAD);
-    let mut head = a.cut_top(50.0);
-    a.cut_top(12.0);
-    let set = head.cut_right(36.0);
-    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
-    if let Some(r) = st.update.newer() {
-        let b = head.cut_right(36.0).center(30.0, 30.0);
-        ui.p.fill(b, 15.0, c.accent.alpha(0.18));
-        ui.p.icon(g::DOWNLOAD, b, 14.0, c.accent);
-        ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 15.0, Act::Open(What::Update));
-        head.cut_right(8.0);
+    let count = |t: Tab| match t {
+        Tab::Todo => st.todos.iter().filter(|t| !t.done).count(),
+        Tab::Notes => st.unread(),
+        Tab::Day => st.agenda(st.today()).len(),
+        _ => 0,
+    };
+    let word = |t: Tab| match (t, &st.timer) {
+        // A running timer shows without being opened.
+        (Tab::Clock, Some(x)) => countdown(x.left().as_secs_f32().ceil() as i64),
+        _ if Some(t) == on => named(t).1.to_string(),
+        _ => String::new(),
+    };
+    let wide = |t: Tab| {
+        let (w, n) = (word(t), count(t));
+        let like = if n > 0 { format!("{w} {n}") } else { w.clone() };
+        if w.is_empty() {
+            None
+        } else {
+            Some((ui.p.measure(&like, 13.0, 600) + 25.0 + 30.0).ceil())
+        }
+    };
+    let widths: Vec<Option<f32>> = list.iter().map(|t| wide(*t)).collect();
+    let taken: f32 = widths.iter().flatten().sum();
+    let narrow = (r.w - taken) / widths.iter().filter(|w| w.is_none()).count().max(1) as f32;
+    let mut x = r.x;
+    for (t, w) in list.iter().zip(widths) {
+        let cell = rect(x, r.y, w.unwrap_or(narrow), r.h);
+        x += cell.w;
+        let open = Some(*t) == on;
+        if open {
+            ui.out.sprites.push(Sprite { key: "tab".into(), r: cell, draw: Drawn::Dot(tint), magnify: false });
+        }
+        let (glyph, name) = named(*t);
+        let col = if open { ink(tint) } else { c.dim };
+        ui.out.sprites.push(Sprite { key: format!("tab:{t:?}"), r: cell, draw: Drawn::Tag(glyph, word(*t), count(*t), col), magnify: false });
+        let s = ui.spot(cell, name, 20.0, Act::Tab(*t));
+        s.role = Role::Radio(open);
+        s.tip = (!open).then(|| name.into());
+    }
+}
+
+/// A thin line to pull along.
+pub fn slim(ui: &mut Ui, r: Rect, v: f32, label: &str, what: Slide, col: Color, back: Color) {
+    let v = v.clamp(0.0, 1.0);
+    let bar = rect(r.x, r.cy() - 2.0, r.w, 4.0);
+    ui.p.fill(bar, 2.0, back);
+    ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, col);
+    ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, col);
+    // Taller ones are taken for the thick kind, whose knob does not reach the ends.
+    let s = ui.spot(r.center(r.w, r.h.min(26.0)), label, 0.0, Act::Slide(what));
+    s.role = Role::Slider;
+    s.glow = None;
+    s.value = v;
+}
+pub fn loud(st: &State) -> f32 {
+    if st.sound.muted {
+        0.0
+    } else {
+        st.sound.volume
+    }
+}
+/// An icon in a colour of its own that can be pressed.
+pub fn key(ui: &mut Ui, r: Rect, glyph: char, size: f32, label: &str, col: Color, act: Act) {
+    ui.p.icon(glyph, r, size, col);
+    ui.spot(r, label, r.h / 2.0, act).tip = Some(label.into());
+}
+
+/// The panel with the playlists belongs to the music button; without that there is still the page.
+fn choose(st: &State) -> Act {
+    use smooth_core::config::Island;
+    if st.cfg.bar.order.contains(&Island::Music) {
+        Act::Open(What::Widget(Island::Music))
+    } else {
+        Act::Music
+    }
+}
+
+/// Something is playing: its cover is all around.
+fn song(ui: &mut Ui, r: Rect, tint: Color) {
+    let st = ui.st;
+    let Some(t) = &st.track else { return };
+    let (white, soft, faint) = (Color::WHITE, Color::WHITE.alpha(0.74), Color::WHITE.alpha(0.26));
+    match &st.backdrop {
+        Some(b) => ui.p.image(b, r, 18.0, 1.0),
+        None => ui.p.fill(r, 18.0, tint.mix(Color::BLACK, 0.6)),
+    }
+    ui.p.fill_gradient(r, 18.0, &[(0.0, Color::BLACK.alpha(0.1)), (1.0, Color::BLACK.alpha(0.38))], false);
+    let mut a = r.inset(16.0, 0.0);
+    a.cut_top(14.0);
+    let mut head = a.cut_top(40.0);
+    key(ui, head.cut_right(30.0).center(30.0, 30.0), g::SETTINGS, 15.0, tr("Settings"), soft, Act::Open(What::Settings(Page::General)));
+    if t.sources > 1 {
+        key(ui, head.cut_right(32.0).center(30.0, 30.0), g::CAST, 15.0, tr("Another player"), soft, Act::Media(smooth_platform::media::Cmd::Other));
     }
     let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
-    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
-    head.cut_right(10.0);
-    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    let w = ui.p.measure(&time, 28.0, 600) + 12.0;
+    ui.text(&time, head.cut_left(w), 28.0, 600, white);
+    let date = capital(&long_date(st.today()));
+    match coming(st) {
+        Some(n) => {
+            ui.text(&date, rect(head.x, head.y + 3.0, head.w, 17.0), 12.0, 400, soft);
+            ui.text(&n, rect(head.x, head.y + 20.0, head.w, 17.0), 12.0, 600, white);
+        }
+        None => ui.text(&date, rect(head.x, head.y + 3.0, head.w, 36.0), 12.5, 400, soft),
+    }
+    a.cut_top(12.0);
 
-    if h.media && st.track.is_some() {
-        media(ui, a.cut_top(116.0));
-        a.cut_top(10.0);
-    }
-    if h.timer {
-        timer(ui, a.cut_top(52.0));
-        a.cut_top(10.0);
-    }
-    if let Some(on) = tab(st) {
-        let items: Vec<_> = tabs(st)
-            .into_iter()
-            .map(|t| {
-                let (name, n) = match t {
-                    Tab::Stash => (tr("Stash"), 0),
-                    Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
-                    Tab::Notes => (tr("Notifications"), st.unread()),
-                };
-                (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
-            })
-            .collect();
-        ui.segments(a.cut_top(36.0), &items);
-        a.cut_top(10.0);
-        let mut list = a.cut_top(LIST);
-        a.cut_top(10.0);
-        if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
-            list.cut_bottom(6.0);
+    let mut mid = a.cut_top(92.0);
+    let cover = mid.cut_left(92.0);
+    match &st.cover {
+        Some(k) => ui.p.image(&k.1, cover, 14.0, 1.0),
+        None => {
+            ui.p.fill(cover, 14.0, faint);
+            ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
         }
-        let rows = rows(st, on);
-        if rows == 0 {
-            match on {
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
-                Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-                    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
-                    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
-                }
-                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
-            }
+    }
+    let open = player_target(st, &t.app);
+    if let Some(act) = open {
+        ui.spot(cover, tr("Open"), 14.0, act).detail = t.title.clone();
+    }
+    mid.cut_left(14.0);
+    ui.text(&t.title, rect(mid.x, mid.y + 2.0, mid.w, 24.0), 17.0, 600, white);
+    ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(mid.x, mid.y + 26.0, mid.w, 18.0), 12.5, 400, soft);
+    let mut keys = rect(mid.x - 6.0, mid.bottom() - 36.0, mid.w + 6.0, 36.0);
+    use smooth_platform::media::Cmd;
+    for (glyph, size, label, able, cmd) in [
+        (g::PREV, 16.0, tr("Previous"), t.can_prev, Cmd::Prev),
+        (if t.playing { g::PAUSE } else { g::PLAY }, 22.0, if t.playing { tr("Pause") } else { tr("Play") }, true, Cmd::Toggle),
+        (g::NEXT, 16.0, tr("Next"), t.can_next, Cmd::Next),
+    ] {
+        let b = keys.cut_left(38.0).center(36.0, 36.0);
+        if able {
+            key(ui, b, glyph, size, label, white, Act::Media(cmd));
         } else {
-            let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
+            ui.p.icon(glyph, b, size, faint);
         }
     }
-    if h.calendar {
-        calendar(ui, a);
+    key(ui, keys.cut_right(30.0).center(30.0, 30.0), g::MUSIC, 15.0, "選歌", soft, choose(st));
+    keys.cut_left(12.0);
+    let mute = keys.cut_left(26.0).center(26.0, 26.0);
+    key(ui, mute, super::bar::volume_glyph(st), 14.0, if st.sound.muted { tr("Unmute") } else { tr("Mute") }, soft, Act::Mute);
+    keys.cut_left(6.0);
+    keys.cut_right(10.0);
+    slim(ui, keys, loud(st), tr("Volume"), Slide::Volume, soft, faint);
+
+    if let Some((n, now, next)) = lyrics(st) {
+        a.cut_top(12.0);
+        let r = a.cut_top(52.0);
+        for (i, (text, bright)) in [(if now.is_empty() { "♪" } else { now }, 1.0), (next, 0.5)].into_iter().enumerate() {
+            let at = rect(r.x, r.y + i as f32 * 27.0, r.w, 25.0);
+            ui.out.sprites.push(Sprite { key: format!("line:{}", n + i), r: at, draw: Drawn::Line(text.into(), bright), magnify: false });
+        }
     }
+    a.cut_top(12.0);
+    let mut line = a.cut_top(18.0);
+    if t.duration > 0.0 {
+        let now = t.now();
+        ui.text(&countdown(now as i64), line.cut_left(40.0), 11.5, 400, soft);
+        ui.right(&countdown(t.duration as i64), line.cut_right(40.0), 11.5, 400, soft);
+        let v = (now / t.duration) as f32;
+        if t.can_seek {
+            slim(ui, line, v, tr("Position"), Slide::Seek, white, faint);
+        } else {
+            let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
+            ui.p.fill(bar, 2.0, faint);
+            ui.p.fill(rect(bar.x, bar.y, (bar.w * v.clamp(0.0, 1.0)).max(4.0), 4.0), 2.0, white);
+        }
+    }
+}
+
+/// Nothing is playing: the time, large, in the colours of the wallpaper.
+fn rest(ui: &mut Ui, r: Rect, tint: Color) {
+    let (st, c) = (ui.st, ui.c);
+    ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.34)), (1.0, tint.alpha(0.1))], true);
+    let mut a = r.inset(16.0, 0.0);
+    a.cut_top(14.0);
+    let mut head = a.cut_top(50.0);
+    ui.icon_button(head.cut_right(34.0).center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+    let time = st.clock(minutes(st.now));
+    let w = ui.p.measure(&time, 42.0, 600) + 16.0;
+    ui.text(&time, head.cut_left(w), 42.0, 600, c.text);
+    ui.right(&greeting(st), rect(head.x, head.y, head.w - 8.0, head.h), 13.0, 400, c.dim);
+    ui.text(&capital(&long_date(st.today())), a.cut_top(22.0), 13.0, 400, c.dim);
+    if let Some(n) = coming(st) {
+        ui.text(&n, a.cut_top(24.0), 13.5, 600, c.text);
+    }
+    if st.cfg.home.media {
+        a.cut_top(12.0);
+        let mut row = a.cut_top(34.0);
+        ui.button(row.cut_right(96.0), Some(g::MUSIC), "選歌", Kind::Normal, choose(st));
+        row.cut_right(16.0);
+        ui.icon_button(row.cut_left(28.0).center(28.0, 28.0), super::bar::volume_glyph(st), if st.sound.muted { tr("Unmute") } else { tr("Mute") }, Act::Mute);
+        row.cut_left(8.0);
+        slim(ui, row, loud(st), tr("Volume"), Slide::Volume, c.accent, c.track);
+    }
+}
+
+/// The line of the song that is being sung and the next, when they are wanted and known.
+pub fn lyrics(st: &State) -> Option<(usize, &str, &str)> {
+    let h = &st.cfg.home;
+    let t = st.track.as_ref().filter(|_| h.media && h.lyrics)?;
+    let l = st.lyrics.1.as_ref().filter(|_| st.lyrics.0.starts_with(&format!("{}\n{}\n", t.title, t.artist)))?;
+    let (now, next) = smooth_core::lyrics::at(l, t.now());
+    Some((smooth_core::lyrics::begun(l, t.now()), now, next))
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {
@@ -139,63 +381,6 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
     let idx = smooth_core::tasks::match_app(source, source, &apps)?;
     Some(Act::Launch(st.apps[idx].id.clone()))
-}
-
-fn media(ui: &mut Ui, r: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let Some(t) = &st.track else { return };
-    let tint = music_color(st);
-    let open = player_target(st, &t.app);
-    ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
-    let mut a = r.inset(12.0, 12.0);
-    let cover = a.cut_left(92.0);
-    match &st.cover {
-        Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
-        None => {
-            ui.p.fill(cover, 13.0, c.track);
-            ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
-        }
-    }
-    if let Some(act) = &open {
-        let s = ui.spot(cover, tr("Open"), 13.0, act.clone());
-        s.detail = t.title.clone();
-    }
-    a.cut_left(14.0);
-    let mut top = a.cut_top(40.0);
-    if t.sources > 1 {
-        let b = top.cut_right(30.0);
-        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
-    }
-    let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
-    ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
-    ui.text(artist, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
-    if let Some(act) = open {
-        let tw = ui.p.measure(&t.title, 14.5, 600).max(ui.p.measure(artist, 12.5, 400));
-        let hit = rect(top.x - 4.0, top.y, (tw + 8.0).min(top.w + 4.0), top.h);
-        let s = ui.spot(hit, tr("Open"), 8.0, act);
-        s.detail = t.title.clone();
-    }
-    let mut keys = a.cut_bottom(32.0);
-    let now = t.now();
-    if t.duration > 0.0 {
-        let line = rect(a.x, a.y + 3.0, a.w, 14.0);
-        let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
-        let v = (now / t.duration) as f32;
-        ui.p.fill(bar, 2.0, c.track);
-        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
-        if t.can_seek {
-            ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
-            let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Seek));
-            s.role = Role::Slider;
-            s.glow = None;
-            s.value = v;
-        }
-        let w = 56.0;
-        ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
-        ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
-    }
-    use smooth_platform::media::Cmd;
-    transport_keys(ui, keys, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
 }
 
 pub(super) fn transport_keys(
@@ -223,6 +408,42 @@ pub(super) fn transport_keys(
     }
 }
 
+/// How much focus there was today and in the last week.
+fn focused(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    ui.card(r);
+    let mut a = r.inset(14.0, 12.0);
+    let today = st.today();
+    let (secs, n) = st.focus_log.on(today);
+    let mut left = a.cut_left(150.0);
+    ui.text("今天專注", left.cut_top(18.0), 12.0, 400, c.dim);
+    ui.text(&if secs > 0 { smooth_core::i18n::span(secs) } else { "還沒開始".into() }, left.cut_top(34.0), if secs > 0 { 23.0 } else { 17.0 }, 600, if secs > 0 { c.text } else { c.dim });
+    let days = st.focus_log.streak(today);
+    let mut line = vec![];
+    if n > 0 {
+        line.push(format!("完成 {n} 次"));
+    }
+    if days > 1 {
+        line.push(format!("連續 {days} 天"));
+    }
+    ui.text(&line.join(" · "), rect(left.x, left.y + 6.0, left.w, 18.0), 12.0, 600, c.accent);
+    a.cut_left(10.0);
+    let week: Vec<_> = (0..7).rev().map(|k| today.add(-k)).map(|d| (d, st.focus_log.on(d).0)).collect();
+    // An hour fills it, or the best day if that was longer.
+    let most = week.iter().map(|d| d.1).max().unwrap_or(0).max(3600) as f32;
+    for ((d, s), mut col) in week.into_iter().zip(a.columns(7, 6.0)) {
+        let now = d == today;
+        let name = col.cut_bottom(16.0);
+        ui.center(smooth_core::i18n::weekday_short(d.weekday()).trim_start_matches('週'), name, 11.0, if now { 600 } else { 400 }, if now { c.text } else { c.faint });
+        col.cut_bottom(4.0);
+        let bar = rect(col.cx() - 7.0, col.y, 14.0, col.h);
+        ui.p.fill(bar, 7.0, c.track);
+        if s > 0 {
+            let t = (bar.h * s as f32 / most).max(14.0);
+            ui.p.fill(rect(bar.x, bar.bottom() - t, bar.w, t), 7.0, if now { c.accent } else { c.accent.alpha(0.5) });
+        }
+    }
+}
 fn timer(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     ui.card(r);
@@ -259,6 +480,7 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Stash => st.stash.items.len(),
         Tab::Todo => st.todos.len(),
         Tab::Notes => st.notes.len(),
+        Tab::Day | Tab::Clock | Tab::Shut => 0,
     }
 }
 fn row_height(t: Tab) -> f32 {
@@ -266,6 +488,7 @@ fn row_height(t: Tab) -> f32 {
         Tab::Stash => 46.0,
         Tab::Todo => 36.0,
         Tab::Notes => 62.0,
+        Tab::Day | Tab::Clock | Tab::Shut => 1.0,
     }
 }
 pub fn ago(st: &State, utc: i64) -> String {
@@ -279,11 +502,20 @@ pub fn ago(st: &State, utc: i64) -> String {
 }
 
 pub fn body(ui: &mut Ui) {
+    dye(ui);
     let (st, c) = (ui.st, ui.c);
     let Some(t) = tab(st) else { return };
     let mut a = ui.p.area();
     let h = row_height(t);
     match t {
+        Tab::Day => calendar(ui, a),
+        Tab::Clock => {
+            let mut a = a;
+            timer(ui, a.cut_top(52.0));
+            a.cut_top(10.0);
+            focused(ui, a.cut_top(112.0));
+        }
+        Tab::Shut => {}
         Tab::Stash => {
             for i in &st.stash.items {
                 let mut r = a.cut_top(h);

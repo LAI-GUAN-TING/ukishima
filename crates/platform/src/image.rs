@@ -23,6 +23,21 @@ impl Pixels {
     pub fn rgba(&self) -> Vec<u8> {
         self.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()
     }
+    /// Something soft to put white text on: small, blurred, and darkened as much as it needs.
+    pub fn backdrop(&self) -> Pixels {
+        let mut p = self.shrink(64, 64);
+        p.blur(5);
+        let n = (p.w * p.h).max(1) as f32;
+        let mean = p.bgra.as_chunks::<4>().0.iter().map(|c| 0.11 * c[0] as f32 + 0.59 * c[1] as f32 + 0.3 * c[2] as f32).sum::<f32>() / n;
+        let k = (96.0 / mean.max(1.0)).min(1.0);
+        for c in p.bgra.as_chunks_mut::<4>().0 {
+            for v in &mut c[..3] {
+                *v = (*v as f32 * k) as u8;
+            }
+            c[3] = 255;
+        }
+        p
+    }
     /// Shrink by averaging; used for colour extraction and blurring.
     pub fn shrink(&self, w: u32, h: u32) -> Pixels {
         let (w, h) = (w.clamp(1, self.w.max(1)), h.clamp(1, self.h.max(1)));

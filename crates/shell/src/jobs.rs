@@ -28,14 +28,18 @@ pub enum Msg {
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     Net(os::net::Net),
+    Devices(Vec<os::net::Bluetooth>),
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),
+    Edge(os::edge::Said),
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),
+    /// Windows does not tell where this is.
+    NoPlace,
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -53,12 +57,15 @@ pub enum Msg {
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
+    /// A song and what it is called, if YouTube says so.
+    Named(smooth_core::songs::Song, Option<String>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
+    /// For which song, and its lines.
+    Lyrics(String, Option<Vec<smooth_core::lyrics::Line>>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
-    Fetched(f32),
     /// It is in place, or what went wrong.
     Updated(Result<(), String>),
     /// The threads of T3 Code, if they could be read.
@@ -316,13 +323,31 @@ pub fn files(link: &Link, query: String) {
     });
 }
 
-pub fn weather(link: &Link, t: &Town) {
+fn weather_at(lat: f64, lon: f64) -> Option<feeds::Weather> {
     let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7",
-        t.lat, t.lon
+        "https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7"
     );
-    let link = link.clone();
-    thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
+    os::web::get(&url).ok().and_then(|j| feeds::weather(&j))
+}
+/// Call it from the thread of the interface: Windows may have to ask whether the place may be known.
+pub fn weather(link: &Link, t: &Town) {
+    /// The last place, for when it cannot be found again. Only in memory.
+    static LAST: Mutex<Option<(f64, f64)>> = Mutex::new(None);
+    let (link, at) = (link.clone(), (t.lat, t.lon));
+    if !t.is_here() {
+        thread("weather", move || link.send(Msg::Weather(weather_at(at.0, at.1))));
+        return;
+    }
+    let asked = os::place::ask();
+    thread("weather", move || {
+        let found = asked.and_then(os::place::rough);
+        let mut last = LAST.lock().unwrap();
+        *last = found.or(*last);
+        link.send(match *last {
+            Some((lat, lon)) => Msg::Weather(weather_at(lat, lon)),
+            None => Msg::NoPlace,
+        });
+    });
 }
 pub fn towns(link: &Link, name: &str) {
     // It knows `zh`, but not `zh-tw`.
@@ -343,10 +368,10 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
             let copy = dir.join(format!("{:016x}.ics", hash(u)));
             let text = match os::web::get(u) {
                 Ok(t) if t.contains("BEGIN:VCALENDAR") => {
-                    let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
+                    let _ = crate::vault::write(&copy, t.as_bytes());
                     t
                 }
-                _ => std::fs::read_to_string(&copy).unwrap_or_default(),
+                _ => crate::vault::read(&copy).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default(),
             };
             all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
         }
@@ -356,6 +381,21 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
 }
 fn hash(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+}
+pub fn song_name(link: &Link, s: smooth_core::songs::Song) {
+    let link = link.clone();
+    thread("song", move || {
+        let name = os::web::get(&s.about()).ok().and_then(|j| smooth_core::songs::title(&j));
+        link.send(Msg::Named(s, name));
+    });
+}
+pub fn lyrics(link: &Link, key: String, title: &str, artist: &str, seconds: f64) {
+    let ask = smooth_core::lyrics::addresses(title, artist, seconds);
+    let link = link.clone();
+    thread("lyrics", move || {
+        let found = ask.iter().find_map(|u| smooth_core::lyrics::read(&os::web::get(u).ok()?, seconds));
+        link.send(Msg::Lyrics(key, found));
+    });
 }
 pub fn github(link: &Link, user: &str) {
     if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -470,7 +510,14 @@ fn claude_app_file() -> Option<Dated> {
     const NAME: &str = "plan-usage-history.json";
     let dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
     let editions = std::fs::read_dir(dir("LOCALAPPDATA")?.join("Claude-Data")).into_iter().flatten().flatten().map(|e| e.path());
-    let files = editions.chain(dir("APPDATA").map(|d| d.join("Claude"))).map(|d| d.join(NAME));
+    // Windows gives an app from a package a copy of the folder for its own: what lies in the usual one may be long out of date.
+    let packages = std::fs::read_dir(dir("LOCALAPPDATA")?.join("Packages")).into_iter().flatten().flatten();
+    let packages = packages.filter(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("claude_")).flat_map(|e| {
+        let own = e.path().join("LocalCache");
+        let data = std::fs::read_dir(own.join("Local").join("Claude-Data")).into_iter().flatten().flatten().map(|e| e.path());
+        data.chain([own.join("Roaming").join("Claude")]).collect::<Vec<_>>()
+    });
+    let files = editions.chain(packages).chain(dir("APPDATA").map(|d| d.join("Claude"))).map(|d| d.join(NAME));
     files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).max_by_key(|f| f.0)
 }
 fn claude_app(f: Dated) -> Option<Plan> {
@@ -481,7 +528,7 @@ fn claude_app(f: Dated) -> Option<Plan> {
         let text = std::fs::read_to_string(&f.1).ok()?;
         *kept = Some((f, text));
     }
-    usage::claude_app(&kept.as_ref()?.1, os::util::now())
+    usage::claude_app(&kept.as_ref()?.1)
 }
 fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".codex")))

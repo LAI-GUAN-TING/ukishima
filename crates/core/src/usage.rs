@@ -78,10 +78,24 @@ impl Plan {
         let from = if whole.is_empty() { self.windows.iter().collect() } else { whole };
         let from = from.into_iter().map(|w| w.current(now));
         match which {
-            Number::Fullest => from.max_by(|a, b| a.used.total_cmp(&b.used)),
+            Number::Fullest | Number::Both => from.max_by(|a, b| a.used.total_cmp(&b.used)),
             Number::Session => from.min_by_key(|w| w.length),
             Number::Week => from.min_by_key(|w| (w.length - 7 * DAY).abs()),
         }
+    }
+    /// All the time of the limit has gone by since it was read, and nobody said when it starts over. It may be full again or used up since.
+    pub fn lost(&self, w: &Window, now: i64) -> bool {
+        w.resets_at == 0 && w.length > 0 && now - self.seen >= w.length
+    }
+    /// What the bar shows of the plan: one number, or the limits on everything, the shortest first.
+    pub fn bar(&self, which: Number, now: i64) -> Vec<Window> {
+        let mut whole: Vec<_> = self.windows.iter().filter(|w| w.label.is_empty()).map(|w| w.current(now)).collect();
+        if which != Number::Both || whole.len() < 2 {
+            return self.main(which, now).into_iter().collect();
+        }
+        whole.sort_by_key(|w| w.length);
+        whole.truncate(3);
+        whole
     }
 }
 
@@ -185,14 +199,14 @@ pub fn newest_codex<T>(files: &[(i64, T)], signed_in: Option<i64>, read: impl Fn
     }
     best
 }
-/// The history the Claude app keeps of the limits of the plan. It does not say when they start over, so a limit counts as over once all
-/// of its time has gone by since.
-pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
+/// The history the Claude app keeps of the limits of the plan. It does not say when they start over: `Plan::lost` tells when a number
+/// no longer says anything.
+pub fn claude_app(json: &str) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
     let (seen, last) = v.get("samples")?.as_array()?.iter().filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
     let win = |k: &str, length: i64| {
         let used = num(last, &[k])?.clamp(0.0, 100.0) as f32;
-        Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length })
+        Some(Window { label: String::new(), used, resets_at: 0, length })
     };
     let windows: Vec<_> = [win("fh", 5 * 3600), win("sd", 7 * DAY)].into_iter().flatten().collect();
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
@@ -314,19 +328,19 @@ mod tests {
     const APP: &str = r#"{"version":2,"samples":[{"t":100000000,"org":"a","u":{"fh":9,"sd":28}},{"t":101000000,"org":"a","u":{"fh":12,"sd":28}},{"t":99000000,"u":{}}]}"#;
     #[test]
     fn reads_the_claude_app() {
-        let used = |now| claude_app(APP, now).unwrap().windows.iter().map(|w| w.used).collect::<Vec<_>>();
-        let p = claude_app(APP, 101_000).unwrap();
+        let p = claude_app(APP).unwrap();
         assert_eq!((p.id.as_str(), p.seen), ("claude", 101_000));
         assert_eq!(p.windows, [win(12.0, 0, 18000), win(28.0, 0, 7 * DAY)]);
-        assert_eq!((used(101_000 + 17_999), used(101_000 + 18_000), used(101_000 + 7 * DAY)), (vec![12.0, 28.0], vec![0.0, 28.0], vec![0.0, 0.0]));
+        let lost = |after| p.windows.iter().map(|w| p.lost(w, 101_000 + after)).collect::<Vec<_>>();
+        assert_eq!((lost(17_999), lost(18_000), lost(7 * DAY)), (vec![false, false], vec![true, false], vec![true, true]), "not full again: unknown");
         for bad in ["", "[]", "{}", r#"{"samples":[]}"#, r#"{"samples":[{"t":1,"u":{}}]}"#, r#"{"samples":[{"t":"x","u":{"fh":1}}]}"#] {
-            assert_eq!(claude_app(bad, 0), None, "{bad}");
+            assert_eq!(claude_app(bad), None, "{bad}");
         }
     }
     #[test]
     fn an_older_reading_can_know_when_it_starts_over() {
         let line = |resets: i64, seen| claude(&format!(r#"{{"rate_limits":{{"five_hour":{{"used_percentage":5,"resets_at":{resets}}}}}}}"#), seen).unwrap();
-        let app = || claude_app(APP, 101_000).unwrap();
+        let app = || claude_app(APP).unwrap();
         for all in [vec![line(110_000, 95_000), app()], vec![app(), line(110_000, 95_000)]] {
             let m = merge(all);
             assert_eq!((m.len(), &m[0].windows[..]), (1, &[win(12.0, 110_000, 18000), win(28.0, 0, 7 * DAY)][..]));
@@ -356,6 +370,9 @@ mod tests {
         let ai = Ai::default();
         let left = |which| (ai.shown(plan.main(which, 120).unwrap().used / 100.0) * 100.0).round() as i32;
         assert_eq!((left(Number::Session), left(Number::Week)), (47, 92));
+        let both: Vec<_> = plan.bar(Number::Both, 120).iter().map(|w| w.length).collect();
+        assert_eq!(both, [5 * 3600, 7 * DAY], "the shortest first");
+        assert_eq!(plan.bar(Number::Week, 120).len(), 1);
     }
     #[test]
     fn unrelated_session_events_are_not_usage_readings() {

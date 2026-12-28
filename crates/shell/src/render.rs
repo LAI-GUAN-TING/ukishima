@@ -1,4 +1,4 @@
-//! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
+//! Draws any view into a file, without touching the screen: `ukishima --render home out.png`.
 //! Used to look at the interface while working on it, and for the pictures in the docs.
 use crate::state::*;
 use crate::ui::*;
@@ -40,6 +40,9 @@ pub fn run(args: &[String]) -> Result<()> {
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        if has("both") {
+            (st.cfg.ai.number, st.cfg.ai.detail) = (smooth_core::config::Number::Both, smooth_core::config::Detail::Numbers);
+        }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -89,6 +92,27 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "home-day" | "home-timer" | "home-shut" | "home-idle" | "home-plain" | "home-pale" => {
+            st.tab = match name {
+                "home-timer" => Tab::Clock,
+                "home-shut" | "home-pale" => Tab::Shut,
+                "home-plain" => Tab::Stash,
+                _ => Tab::Day,
+            };
+            if name == "home-idle" {
+                (st.track, st.cover, st.backdrop) = (None, None, None);
+            }
+            if name == "home-plain" {
+                st.cfg.home.lyrics = false;
+            }
+            if name == "home-pale" {
+                let p = Pixels { w: 96, h: 96, bgra: [235u8, 240, 245, 255].repeat(96 * 96) };
+                let b = p.backdrop();
+                st.backdrop = Some(Bitmap::new(b.w, b.h, b.bgra));
+                st.cover = Some((Arc::new(p.clone()), Bitmap::new(96, 96, p.bgra), None));
+            }
+            What::Home
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -214,7 +238,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
-            Some(("widget", i)) => What::Widget(island(i)?),
+            Some(("widget", i)) => {
+                let song = |(i, n): (usize, &str)| smooth_core::songs::Song { name: n.into(), video: String::new(), list: format!("PL{i}") };
+                st.cfg.home.songs = ["讀書用", "City pop", "睡前", "健身", "開車"].into_iter().enumerate().map(song).collect();
+                let plain = |seed: u32| {
+                    let px = (0..96 * 96u32).flat_map(|i| [(i % 96 + seed * 50) as u8, (i / 96 + seed * 90) as u8, (seed * 130 + 60) as u8, 255]).collect();
+                    Bitmap::new(96, 96, px)
+                };
+                st.cfg.home.songs.extend(smooth_core::songs::mixes());
+                st.sleep = Some((Instant::now() + Duration::from_secs(1700), 30));
+                st.covers.show("PL0", (0..4).map(plain).collect());
+                st.covers.show("PL1", vec![plain(5)]);
+                st.from = Some("PL1".into());
+                if i == "music-wait" {
+                    st.opening = Some(("PL0".into(), "讀書用".into(), Instant::now() - Duration::from_secs(2)));
+                }
+                let i = i.trim_end_matches("-wait");
+                What::Widget(island(i)?)
+            }
             Some(("pill", mode)) => {
                 if mode != "music" {
                     st.track = None;
@@ -226,6 +267,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
+                    "plug" | "unplug" | "low" | "ears" => {
+                        let b = os::power::Battery { percent: 59, charging: true, plugged: mode == "plug", saver: false, minutes: Some(312) };
+                        let e = match mode {
+                            "low" => Happening::Low(10),
+                            "ears" => Happening::Device(os::net::Bluetooth { name: "WH-1000XM5".into(), connected: true, battery: Some(80) }),
+                            _ => Happening::Power(b),
+                        };
+                        st.event = Some((e, Instant::now() - Duration::from_millis(500), soon));
+                    }
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
@@ -379,7 +429,7 @@ fn new_version(newer: bool) -> Update {
     let item = |t: &str| Note::Item(t.into());
     let notes = vec![
         Note::Head("New".into()),
-        item("Smooth updates itself: the pill tells when there is a new version, one click brings it."),
+        item("Ukishima updates itself: the pill tells when there is a new version, one click brings it."),
         item("Windows can be moved to another screen by dragging their preview."),
         Note::Head("Better".into()),
         item("Alt+Tab lays windows out wider than tall."),
@@ -568,6 +618,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
     let tint = smooth_core::color::accent(&cover.rgba());
     st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
+    let back = cover.backdrop();
+    st.backdrop = Some(Bitmap::new(back.w, back.h, back.bgra));
+    (st.cfg.home.lyrics, st.cfg.home.stash, st.cfg.home.notifications) = (true, true, true);
+    st.lyrics = ("Northern Lights\nThe Quiet Hours\n214".into(), Some(vec![(10.0, "這是目前唱到的這一句".into()), (200.0, "This is the line that comes after it".into())]));
     st.track = Some(os::media::Track {
         app: "MSEdge".into(),
         title: "Northern Lights".into(),
@@ -670,6 +724,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
+            st.focus_log.add(day.add(-d), 500 + d * 260, i < 2);
         }
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];

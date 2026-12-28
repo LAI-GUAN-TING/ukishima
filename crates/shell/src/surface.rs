@@ -234,6 +234,8 @@ pub enum Poke {
 /// How far a hop goes when something opens, and when it only comes to the front.
 pub const LEAP: f32 = 15.0;
 pub const STEP: f32 = 6.0;
+/// How long a line of lyrics takes to light up.
+const LINE: Duration = Duration::from_millis(420);
 
 /// One content of the glass. Another panel is a new page fading in; another list under the
 /// same chrome keeps this page and cross-fades only the list.
@@ -330,6 +332,12 @@ impl Page {
                     let mut b = Body::new(cx, &self.root, area, total)?;
                     if swap {
                         b.scroll = 0.0;
+                        // It comes up a little on its way in.
+                        let at = px(area, k);
+                        if let Some(on) = cx.motion.panel() {
+                            glide(&b.clip, at.x, at.y + (14.0 * k).round(), None)?;
+                            glide(&b.clip, at.x, at.y, Some(on))?;
+                        }
                         fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         if let Some(old) = was {
                             self.retire(cx, old)?;
@@ -500,6 +508,22 @@ impl Page {
                             cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
                         }
                     }
+                    if let Drawn::Line(_, bright) = s.draw {
+                        let on = cx.motion.panel();
+                        if fresh && !first {
+                            glide(holder, r.x, r.y + (16.0 * k).round(), None)?;
+                        }
+                        glide(holder, r.x, r.y, on.filter(|_| !fresh || !first))?;
+                        let time = if on.is_none() { Duration::ZERO } else { LINE };
+                        if fresh {
+                            fade(holder, Some(if first { bright } else { 0.0 }), bright, time, Duration::ZERO)?;
+                        } else {
+                            fade(holder, None, bright, time, Duration::ZERO)?;
+                        }
+                        live.sprite = s.clone();
+                        self.sprites.insert(s.key.clone(), live);
+                        continue;
+                    }
                     if self.held.as_deref() != Some(&s.key) {
                         glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
                     }
@@ -514,6 +538,15 @@ impl Page {
         }
         let out = cx.motion.popover();
         for (_, l) in old {
+            if let (Drawn::Line(..), Some((holder, _))) = (&l.sprite.draw, &l.pic) {
+                // Sung: it leaves upwards.
+                let (r, on) = (px(l.sprite.r, k), cx.motion.panel());
+                let time = if on.is_none() { Duration::ZERO } else { LINE / 2 };
+                glide(holder, r.x, r.y - (22.0 * k).round(), on)?;
+                fade(holder, None, 0.0, time, Duration::ZERO)?;
+                self.gone.push((self.above.clone(), holder.cast()?, Instant::now() + time));
+                continue;
+            }
             let v: Visual = match (&l.pic, &l.dot) {
                 (Some((holder, l)), _) => {
                     zoom(&l.visual, None, 0.4, out)?;

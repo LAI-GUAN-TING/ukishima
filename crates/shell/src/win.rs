@@ -197,6 +197,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
             }
             WM_SYSCOMMAND | WM_CLOSE => return LRESULT(0),
+            // Whoever minimises every window means programs, not the bar. Nothing would bring it back, and the taskbar of
+            // Windows may be hidden, so it comes back by itself.
+            WM_SIZE if w.0 == SIZE_MINIMIZED as usize => {
+                let _ = ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+            }
             WM_IME_SETCONTEXT => {
                 // We draw the composition string inline; keep only the candidate list window.
                 let flags = l.0 & !(ISC_SHOWUICOMPOSITIONWINDOW as isize);
@@ -482,10 +487,6 @@ pub fn cancel_ime(h: isize) {
     }
 }
 
-/// Whether an instance is running and has come far enough to be spoken to.
-pub fn there() -> bool {
-    unsafe { FindWindowW(HOST, &home()).is_ok() }
-}
 /// Send a request to the instance that is already running.
 pub fn call(c: Call) -> Option<u32> {
     unsafe {

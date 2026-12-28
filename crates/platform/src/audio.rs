@@ -295,7 +295,9 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
+            // To look for all devices takes longer than the hand takes to move on.
+            let moving = id == last.device && matches!(next, Cmd::Volume(_) | Cmd::Step(_) | Cmd::ToggleMute);
+            let mut now = Sound { device: id, devices: if moving { last.devices.clone() } else { devices(&e).unwrap_or_default() }, ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());

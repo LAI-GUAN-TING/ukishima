@@ -162,6 +162,7 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
             Act::TimerStop => {
+                self.log_focus(false);
                 self.st.timer = None;
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
@@ -169,7 +170,8 @@ impl App {
 
             Act::Tab(t) => {
                 self.set_field(None);
-                self.st.tab = t;
+                // Once more on the open one puts it away.
+                self.st.tab = if self.st.tab == t { Tab::Shut } else { t };
                 self.dirty |= topic::VIEW;
             }
             Act::Paste(id) => self.paste(id),
@@ -348,6 +350,90 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::Phone(files) => {
+                self.close(false);
+                let Some(a) = self.st.apps.iter().find(|a| a.name == "LocalSend").cloned() else { return };
+                if a.target.to_lowercase().ends_with(".exe") {
+                    self.expect();
+                    // A name of a file cannot have a quotation mark in it.
+                    let args = files.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(" ");
+                    util::thread("open", move || {
+                        util::run(&a.target, &args, false);
+                    });
+                } else {
+                    self.act(Act::Launch(a.id), at);
+                }
+            }
+            Act::Play(s) => self.play_song(s),
+            Act::EdgeSetup => match smooth_platform::edge::set_up(&util::data_dir()) {
+                Ok(dir) => {
+                    self.set(|c| c.home.edge = true);
+                    self.close(false);
+                    self.expect();
+                    util::thread("open", move || {
+                        util::reveal(&dir.to_string_lossy());
+                        util::run("msedge.exe", "edge://extensions/", false);
+                    });
+                }
+                Err(e) => self.say("沒有設定成功", &e.to_string()),
+            },
+            Act::Sleep => {
+                let next = match self.st.sleep.map(|s| s.1) {
+                    None => Some(15),
+                    Some(15) => Some(30),
+                    Some(30) => Some(60),
+                    _ => None,
+                };
+                // Pressed while it was fading already.
+                if let Some((loud, _)) = self.fade.take().filter(|f| f.0 > 0.0) {
+                    let _ = self.to.audio.send(smooth_platform::audio::Cmd::Volume(loud));
+                }
+                self.st.sleep = next.map(|m| (Instant::now() + Duration::from_secs(m * 60), m));
+                match next {
+                    Some(m) => self.later(Tick::Sleep, (m * 60 - crate::app::FADE.as_secs()) * 1000),
+                    None => self.cancel(Tick::Sleep),
+                }
+                self.dirty |= topic::MEDIA;
+            }
+            Act::SongDelete(i) => {
+                if let Some(s) = self.st.cfg.home.songs.get(i) {
+                    let key = s.key().to_string();
+                    self.st.covers.forget(&key);
+                    self.set(|c| {
+                        c.home.songs.remove(i);
+                    });
+                }
+            }
+            Act::Songs => {
+                let front = self.ytm.filter(|h| *h == self.st.active && self.st.wins.iter().any(|w| w.hwnd == *h && !w.minimized));
+                match front {
+                    Some(h) => {
+                        self.close(false);
+                        wins::minimize(h);
+                    }
+                    None => self.act(Act::Toggle(What::Widget(smooth_core::config::Island::Music)), at),
+                }
+            }
+            Act::Music => {
+                self.reveal();
+                let own = self.ytm.filter(|h| wins::exists(*h));
+                let there = self.st.wins.iter().find(|w| own.map_or_else(|| wins::title(w.hwnd).contains("YouTube Music"), |h| h == w.hwnd)).map(|w| (w.hwnd, w.minimized));
+                // Like the icon of an app: in front already, so put it away.
+                let front = there.is_some_and(|(h, away)| h == self.st.active && !away);
+                self.close(false);
+                if let Some((h, _)) = there {
+                    if front {
+                        wins::minimize(h);
+                    } else {
+                        wins::activate(h);
+                        if own.is_some() {
+                            self.beside_bar(h);
+                        }
+                    }
+                } else {
+                    self.open_song("https://music.youtube.com/".into(), None);
+                }
+            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);
@@ -398,7 +484,6 @@ impl App {
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
-            Act::LookForUpdate => self.look_for_update(),
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
                     self.st.update.stage = Stage::Fetching(0.0);
@@ -476,6 +561,7 @@ impl App {
         });
     }
     fn timer(&mut self, secs: i64, focus: bool) {
+        self.log_focus(false);
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
@@ -576,10 +662,31 @@ impl App {
                     self.set(|c| c.weather.town = Some(t));
                 }
             }
+            Field::Song => {
+                use smooth_core::songs::{Song, MOST};
+                let Some(s) = Song::parse(&text) else {
+                    if !text.trim().is_empty() {
+                        self.say("這不是 YouTube Music 的連結", "請貼上歌單或歌曲的分享連結，前面可以加名稱");
+                    }
+                    return;
+                };
+                if self.st.cfg.home.songs.len() >= MOST {
+                    return self.say("放不下了", "請先刪掉一個");
+                }
+                clear(self);
+                if !self.st.cfg.home.songs.iter().any(|x| x.same(&s)) {
+                    if s.name.is_empty() {
+                        jobs::song_name(&self.link, s.clone());
+                    }
+                    self.set(|c| c.home.songs.push(s));
+                }
+            }
             Field::Calendar => {
                 let url = text.replacen("webcal://", "https://", 1);
                 if url.starts_with("http://") {
                     self.say(tr("Only addresses that start with https:// work"), "");
+                } else if url.starts_with("https://") && !url.starts_with(smooth_core::allow::CALENDAR) {
+                    self.say("只接受 Google 日曆", "請貼上「iCal 格式的私人網址」，開頭是 https://calendar.google.com/calendar/ical/");
                 } else if url.starts_with("https://") {
                     clear(self);
                     self.set_field(None);
@@ -595,7 +702,9 @@ impl App {
                 let from = text.trim().trim_matches('"').to_string();
                 if from.starts_with("http://") {
                     self.say(tr("Only addresses that start with https:// work"), "");
-                } else if from.starts_with("https://") || std::path::Path::new(&from).is_file() {
+                } else if from.starts_with("https://") {
+                    self.say("安全版只讀這台電腦上的檔案", "");
+                } else if std::path::Path::new(&from).is_file() {
                     clear(self);
                     self.set_field(None);
                     self.set(|c| {

@@ -78,7 +78,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
-            Island::ShowDesktop => Some(s.label.clone()),
+            Island::ShowDesktop | Island::Music => Some(s.label.clone()),
             _ => None,
         };
     }
@@ -97,7 +97,15 @@ fn detail(st: &State, i: Island) -> String {
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
-            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
+            let all: Vec<_> = on_bar(st)
+                .map(|(p, w)| {
+                    format!(
+                        "{} {}",
+                        if both(st) { format!("{} {}", p.name, crate::views::widgets::window_name(&w)) } else { p.name.clone() },
+                        if p.lost(&w, utc(st)) { "—".into() } else { percent(st.cfg.ai.shown(w.used / 100.0)) }
+                    )
+                })
+                .collect();
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
             what + &all.join(", ")
         }
@@ -140,6 +148,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        // With something to play it has several buttons.
+        Island::Music if st.track.is_some() => None,
+        Island::Music => Some(("選歌（滾輪調音量）".into(), Act::Songs)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -147,7 +158,12 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
 /// The AI accounts on the bar, each with the limit that stands for it.
 fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth_core::usage::Window)> {
     let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
-    st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
+    st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).flat_map(|(p, _)| p.bar(st.cfg.ai.number, utc(st)).into_iter().map(move |w| (p, w)))
+}
+
+/// More than one limit of an account is shown, so each has to say which it is.
+fn both(st: &State) -> bool {
+    st.cfg.ai.number == smooth_core::config::Number::Both
 }
 
 pub fn percent(v: f32) -> String {
@@ -268,6 +284,27 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::Music => {
+            let Some(t) = &st.track else { return f.add(H, |ui, r| ui.p.icon(g::MUSIC, r, 17.0, c.text)) };
+            use smooth_platform::media::Cmd;
+            f.gap(6.0);
+            for (glyph, label, able, act) in [
+                (g::PREV, tr("Previous"), t.can_prev, Act::Media(Cmd::Prev)),
+                (if t.playing { g::PAUSE } else { g::PLAY }, if t.playing { tr("Pause") } else { tr("Play") }, true, Act::Media(Cmd::Toggle)),
+                (g::NEXT, tr("Next"), t.can_next, Act::Media(Cmd::Next)),
+                (g::MUSIC, "選歌（滾輪調音量）", true, Act::Songs),
+            ] {
+                f.add(32.0, |ui, r| {
+                    ui.p.icon(glyph, r, 15.0, if able { c.text } else { c.faint });
+                    if able {
+                        let s = ui.spot(r.center(32.0, 32.0), label, 11.0, act);
+                        s.alt = Act::Open(What::Menu(Menu::Bar));
+                        s.tip = Some(label.into());
+                    }
+                });
+            }
+            return f.gap(6.0);
+        }
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -387,18 +424,27 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.x += (f.h - 24.0) / 2.0;
                 return;
             }
+            let mut last = None;
             for (p, w) in on_bar(st) {
-                let v = w.used / 100.0;
-                let shown = cfg.shown(v);
+                let lost = p.lost(&w, utc(st));
+                // Read a while ago: still worth showing, but not as if it were so now.
+                let old = lost || w.resets_at == 0 && utc(st) - p.seen > 3600;
+                let v = if lost { 0.0 } else { w.used / 100.0 };
+                let shown = if lost { 0.0 } else { cfg.shown(v) };
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, if old { c.dim } else { load_color(&c, v) }, load_track(&c, v)));
                 f.gap(7.0);
-                if cfg.detail == Detail::Names {
+                if cfg.detail == Detail::Names && last != Some(&p.id) {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
                 }
-                f.sized(&percent(shown), "88%", 13.0, 600, c.text);
+                last = Some(&p.id);
+                if both(st) {
+                    f.text(&crate::views::widgets::window_name(&w), 12.5, 400, c.dim);
+                    f.gap(5.0);
+                }
+                f.sized(&if lost { "—".into() } else { percent(shown) }, "88%", 13.0, 600, if old { c.dim } else { c.text });
             }
             if !any {
                 f.icon(g::BOLT, 14.0, c.dim);
@@ -537,7 +583,8 @@ pub fn greeting(st: &State) -> String {
     if name.is_empty() {
         hello.into()
     } else {
-        format!("{hello}, {name}")
+        let comma = if smooth_core::i18n::tag().starts_with("zh") { "，" } else { ", " };
+        format!("{hello}{comma}{name}")
     }
 }
 /// The colour of the album cover, if that is wanted and there is one.
@@ -550,6 +597,69 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     let p = st.stash.get(st.shot?.id)?.picture?;
     let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round();
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
+}
+
+/// The room for the name of a song.
+fn song_width(f: &Flow, st: &State, t: &smooth_platform::media::Track) -> f32 {
+    // The words change all the time, and the bar is not to change its size with each of them.
+    if st.cfg.home.lyrics && st.cfg.home.sung {
+        return 230.0;
+    }
+    let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
+    // The buttons next to it need some of the space.
+    w.clamp(60.0, if st.cfg.bar.order.contains(&Island::Music) { 150.0 } else { 210.0 })
+}
+
+/// Power, or a device, `t` seconds after it happened.
+fn event(f: &mut Flow, st: &State, e: &Happening, t: f32) {
+    let c = f.c;
+    let t = if st.look.animations { t } else { 9.0 };
+    let (level, glyph, col, title, sub) = match e {
+        Happening::Power(b) if b.plugged => {
+            let sub = if b.charging { "正在充電" } else { "使用外接電源" };
+            (Some(b.percent), g::BOLT, c.good, "已接上電源".to_string(), sub.to_string())
+        }
+        Happening::Power(b) => {
+            let left = b.minutes.map_or("使用電池".into(), |m| format!("約可用 {}", span(m as i64 * 60)));
+            (Some(b.percent), battery_glyph(b), if b.percent <= 20 { c.warn } else { c.accent }, "已拔掉電源".to_string(), left)
+        }
+        Happening::Low(p) => (Some(*p), g::BOLT, if *p <= 10 { c.bad } else { c.warn }, "電量不足".to_string(), "請接上電源".to_string()),
+        Happening::Device(d) => {
+            let n = d.name.to_lowercase();
+            let ears = ["head", "bud", "ear", "pods", "wh-", "wf-", "耳"].iter().any(|k| n.contains(k));
+            let sub = if d.connected { "已連線" } else { "已中斷連線" };
+            (d.battery.filter(|_| d.connected), if ears { g::HEADPHONES } else { g::BLUETOOTH }, if d.connected { c.accent } else { c.dim }, d.name.clone(), sub.to_string())
+        }
+    };
+    // Runs up quickly and arrives slowly.
+    let run = 1.0 - (1.0 - (t / 1.1).min(1.0)).powi(3);
+    f.gap(9.0);
+    f.add(34.0, |ui, r| {
+        let (x, y) = (r.cx(), r.cy());
+        // A wave goes out from it.
+        for late in [0.0, 0.22] {
+            let w = ((t - late) / 0.8).clamp(0.0, 1.0);
+            if w > 0.0 && w < 1.0 {
+                ui.p.arc(x, y, 12.0 + 9.0 * w, 2.0, 0.0, 1.0, col.alpha(0.55 * (1.0 - w)));
+            }
+        }
+        match level {
+            Some(p) => ui.p.ring(x, y, 13.0, 3.0, p as f32 / 100.0 * run, col, c.track),
+            None => ui.p.circle(x, y, 14.0 * (0.6 + 0.4 * run), col.alpha(0.22)),
+        }
+        ui.p.icon(glyph, r, 13.0, col);
+    });
+    f.gap(10.0);
+    let w = f.sh.measure(&title, 13.0, 600, None).0.max(f.sh.measure(&sub, 11.5, 400, None).0).ceil() + 2.0;
+    f.add(w.clamp(60.0, 200.0), |ui, r| {
+        ui.text(&title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
+        ui.text(&sub, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
+    });
+    if let Some(p) = level {
+        f.gap(12.0);
+        f.sized(&percent(p as f32 / 100.0 * run), "100%", 16.0, 600, col);
+    }
+    f.gap(18.0);
 }
 
 fn pill(f: &mut Flow, st: &State) {
@@ -599,8 +709,8 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(10.0);
-            let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
+            let sung = st.sung();
+            let shown = song_width(f, st, t);
             f.add(shown, |ui, r| {
                 let full = ui.p.measure(&t.title, 13.0, 600);
                 let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
@@ -611,7 +721,10 @@ fn pill(f: &mut Flow, st: &State) {
                     ui.p.text(&t.title, title, style);
                 }
                 if let Some(a) = artist {
-                    ui.text(&t.artist, a, 11.5, 400, c.dim);
+                    match sung.filter(|s| !s.is_empty()) {
+                        Some(s) => ui.text(s, a, 11.5, 600, music_color(st).mix(c.text, 0.45)),
+                        None => ui.text(&t.artist, a, 11.5, 400, c.dim),
+                    }
                 }
             });
             f.gap(14.0);
@@ -709,7 +822,9 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(16.0);
             f.icon(volume_glyph(st), 16.0, c.text);
             f.gap(12.0);
-            f.add(130.0, |ui, r| {
+            // As wide as the song it takes the place of, or all islands would jump aside from under the pointer.
+            let song = st.track.as_ref().filter(|_| st.timer.is_none()).map_or(0.0, |t| song_width(f, st, t));
+            f.add((song + 104.0 - 110.0).max(130.0), |ui, r| {
                 let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
                 ui.p.fill(b, 3.0, c.track);
                 ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
@@ -717,6 +832,10 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(12.0);
             f.sized(&percent(v), "100%", 13.0, 600, c.text);
             f.gap(16.0);
+        }
+        Pill::Event => {
+            let Some((e, since, _)) = &st.event else { return };
+            event(f, st, e, since.elapsed().as_secs_f32());
         }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;

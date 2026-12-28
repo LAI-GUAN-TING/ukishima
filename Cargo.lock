@@ -143,10 +143,12 @@ version = "0.6.0"
 name = "smooth-platform"
 version = "0.6.0"
 dependencies = [
+ "serde_json",
  "smooth-core",
  "windows",
  "windows-collections",
  "windows-core",
+ "windows-future",
 ]
 
 [[package]]
@@ -160,6 +162,7 @@ dependencies = [
 name = "smooth-shell"
 version = "0.6.0"
 dependencies = [
+ "serde",
  "serde_json",
  "smooth-compose",
  "smooth-core",

@@ -1,0 +1,159 @@
+//! Playlists and songs of YouTube Music that are kept in the panel. An address is taken apart and put together anew, so
+//! that nothing but YouTube Music is ever opened from here.
+use crate::search::encode;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Song {
+    pub name: String,
+    pub video: String,
+    pub list: String,
+}
+/// YouTube Music as an app installed from Edge or Chrome: both work this out from its address.
+pub const APP: &str = "cinhimbnkkaeohfgghhklpknlkffjgod";
+
+/// What is known about something that plays, to tell music from films.
+pub struct Sound<'a> {
+    pub app: &'a str,
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub album: &'a str,
+}
+/// Whether it is music. A browser says the same about every page, so there it takes an open window of YouTube Music, an
+/// artist, and no sign of an ordinary video. `windows`: their titles. `installed`: YouTube Music is an app here and speaks
+/// for itself, so what comes from the browser has to prove more.
+pub fn is_music(s: &Sound, windows: &[String], installed: bool) -> bool {
+    let app = s.app.to_lowercase();
+    let any = |l: &[&str]| l.iter().any(|x| app.contains(x));
+    if any(&["music.youtube", APP, "spotify", "applemusic", "zunemusic", "kkbox", "tidal", "foobar", "musicbee", "aimp", "winamp"]) {
+        return true;
+    }
+    if !any(&["msedge", "chrome", "brave", "firefox", "308046b0af4a39cb", "opera", "vivaldi"]) || s.artist.is_empty() || s.title.is_empty() {
+        return false;
+    }
+    let page = |w: &&String| w.contains("YouTube Music");
+    if !windows.iter().any(|w| page(&w)) {
+        return false;
+    }
+    // Videos have a channel, but no album.
+    let named = windows.iter().filter(page).any(|w| w.contains(s.title));
+    let video = |w: &String| w.contains("YouTube") && !w.contains("YouTube Music");
+    !s.album.is_empty() || !installed && (named || !windows.iter().any(video))
+}
+/// More than this do not fit in the panel.
+pub const MOST: usize = 15;
+
+/// What YouTube Music puts together for everyone from what they listen to. The addresses are the same for all; who is signed
+/// in decides what is inside.
+const MIXES: [(&str, &str); 5] = [
+    ("最常聽", "RDTMAK5uy_nilrsVWxrKskY0ZUpVZ3zpB0u4LwWTVJ4"),
+    ("我的特輯", "RDTMAK5uy_kset8DisdE7LSD4TNjEVvrKRTmG7a56sY"),
+    ("我的合輯 1", "RDTMAK5uy_nGQKSMIkpr4o9VI_2i56pkGliD6FQRo50"),
+    ("我的合輯 2", "RDTMAK5uy_lz2owBgwWf1mjzyn_NbxzMViQzIg8IAIg"),
+    ("我的合輯 3", "RDTMAK5uy_k5UUl0lmrrfrjMpsT0CoMpdcBz1ruAO1k"),
+];
+pub fn mixes() -> Vec<Song> {
+    MIXES.iter().map(|m| Song { name: m.0.into(), video: String::new(), list: m.1.into() }).collect()
+}
+/// Which of them it is.
+pub fn mix(key: &str) -> Option<usize> {
+    MIXES.iter().position(|m| m.1 == key)
+}
+
+fn id(s: &str) -> Option<String> {
+    ((2..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then(|| s.to_string())
+}
+
+impl Song {
+    /// What everyone has: the songs they gave a thumb up.
+    pub fn liked() -> Song {
+        Song { name: "喜歡的音樂".into(), video: String::new(), list: "LM".into() }
+    }
+    /// An address, with a name in front of it if one likes.
+    pub fn parse(text: &str) -> Option<Song> {
+        let at = text.find("https://")?;
+        let (name, url) = (text[..at].trim(), text[at..].split_whitespace().next()?);
+        let rest = url.strip_prefix("https://")?;
+        let (host, path) = rest.split_once('/')?;
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let get = |k: &str| query.split('&').find_map(|p| p.strip_prefix(k)?.strip_prefix('=')).and_then(id);
+        let (video, list) = match host.to_ascii_lowercase().as_str() {
+            "music.youtube.com" | "www.youtube.com" | "youtube.com" | "m.youtube.com" => (get("v"), get("list")),
+            "youtu.be" => (id(path), get("list")),
+            _ => return None,
+        };
+        if video.is_none() && list.is_none() {
+            return None;
+        }
+        Some(Song { name: name.chars().take(60).collect(), video: video.unwrap_or_default(), list: list.unwrap_or_default() })
+    }
+    /// The page that begins to play it.
+    pub fn address(&self) -> String {
+        let part = |k: &str, v: &str| if v.is_empty() { None } else { Some(format!("{k}={}", encode(v))) };
+        let q: Vec<String> = [part("v", &self.video), part("list", &self.list)].into_iter().flatten().collect();
+        format!("https://music.youtube.com/watch?{}", q.join("&"))
+    }
+    /// Where YouTube says what it is called.
+    pub fn about(&self) -> String {
+        let page = if self.list.is_empty() { format!("https://www.youtube.com/watch?v={}", self.video) } else { format!("https://www.youtube.com/playlist?list={}", self.list) };
+        format!("https://www.youtube.com/oembed?format=json&url={}", encode(&page))
+    }
+    /// A name for it that is also good for a file.
+    pub fn key(&self) -> &str {
+        if self.list.is_empty() {
+            &self.video
+        } else {
+            &self.list
+        }
+    }
+    pub fn same(&self, o: &Song) -> bool {
+        (&self.video, &self.list) == (&o.video, &o.list)
+    }
+}
+/// The name in the answer to `about`.
+pub fn title(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let t: String = v["title"].as_str()?.trim().chars().take(60).collect();
+    (!t.is_empty()).then_some(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn films_are_not_music() {
+        let s = |app, title, artist, album| Sound { app, title, artist, album };
+        let w = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let page = w(&["YouTube Music", "Netflix - Microsoft Edge"]);
+        assert!(!is_music(&s("MSEdge", "Netflix", "", ""), &page, false));
+        assert!(is_music(&s("MSEdge", "Song", "Band", ""), &page, false));
+        assert!(!is_music(&s("MSEdge", "Song", "Band", ""), &w(&["Netflix"]), false));
+        let video = w(&["YouTube Music", "Talk - YouTube - Microsoft Edge"]);
+        assert!(!is_music(&s("MSEdge", "Talk", "Channel", ""), &video, false));
+        assert!(is_music(&s("MSEdge", "Talk", "Band", "Album"), &video, false));
+        assert!(is_music(&s("music.youtube.com-1234_abc!App", "", "", ""), &[], false));
+        assert!(!is_music(&s("MSEdge", "Other talk", "Channel", ""), &video, false));
+        assert!(!is_music(&s("MSEdge", "Song", "Band", ""), &page, true));
+        assert!(!is_music(&s("Netflix.Netflix_1!App", "Film", "x", "y"), &page, false));
+    }
+    #[test]
+    fn addresses() {
+        let s = Song::parse("讀書 https://music.youtube.com/playlist?list=PLabc_12-3&si=x").unwrap();
+        assert_eq!((s.name.as_str(), s.address().as_str()), ("讀書", "https://music.youtube.com/watch?list=PLabc_12-3"));
+        assert_eq!(Song::parse("https://youtu.be/dQw4w9WgXcQ?si=1").unwrap().address(), "https://music.youtube.com/watch?v=dQw4w9WgXcQ");
+        assert_eq!(Song::parse("https://www.youtube.com/watch?v=abcdef&list=RDx1").unwrap().address(), "https://music.youtube.com/watch?v=abcdef&list=RDx1");
+        for bad in
+            ["", "abc", "https://example.com/watch?v=abcdef", "https://music.youtube.com/", "https://music.youtube.com.example.com/watch?v=abcdef", "https://youtu.be/a\"b", "http://youtu.be/abcdef"]
+        {
+            assert_eq!(Song::parse(bad), None, "{bad}");
+        }
+        assert!(crate::allow::may_ask("www.youtube.com", 443, Song::liked().about().strip_prefix("https://www.youtube.com").unwrap()));
+        assert_eq!(title(r#"{"title":" a "}"#).as_deref(), Some("a"));
+        assert_eq!((s.key(), Song::liked().key()), ("PLabc_12-3", "LM"));
+        assert_eq!(title("x"), None);
+        for (i, m) in mixes().iter().enumerate() {
+            assert_eq!((Song::parse(&m.address()).unwrap().list, mix(m.key())), (m.list.clone(), Some(i)));
+        }
+    }
+}

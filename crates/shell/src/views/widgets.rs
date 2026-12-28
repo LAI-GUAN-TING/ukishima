@@ -2,6 +2,7 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::color::Color;
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
@@ -32,6 +33,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
+            Island::Music => {
+                let (w, h) = songs_size(st);
+                (w, h.min(max))
+            }
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -41,6 +46,210 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             _ => (300.0, 200.0),
         },
         _ => (300.0, 200.0),
+    }
+}
+
+/// A tile: its cover, and how much further down the next one is.
+const TILE: f32 = 84.0;
+const SONG: f32 = TILE + 30.0;
+const STAGE: f32 = 128.0;
+const ACROSS: usize = 4;
+
+/// With a line for the words, even while there are none: the buttons are not to run away when they come.
+fn stage_height(st: &State) -> f32 {
+    STAGE + if st.cfg.home.lyrics { 32.0 } else { 0.0 }
+}
+fn songs_size(st: &State) -> (f32, f32) {
+    let rows = (1 + st.cfg.home.songs.len()).div_ceil(ACROSS) as f32;
+    let stage = if st.track.is_some() || st.opening.is_some() { stage_height(st) + 14.0 } else { 0.0 };
+    (PAD * 2.0 + TILE * ACROSS as f32 + 30.0, PAD * 2.0 + 30.0 + stage + rows * SONG + 4.0 + 38.0)
+}
+
+/// What a playlist looks like: the covers of what was heard from it, or a colour of its own.
+fn sleeve(ui: &Ui, key: &str, name: &str, r: Rect, radius: f32) {
+    let st = ui.st;
+    let all = st.covers.of(key);
+    match all.len() {
+        0 if smooth_core::songs::mix(key).is_some() => {
+            let n = smooth_core::songs::mix(key).unwrap_or(0);
+            let (from, to) = [(0xff5f6d, 0x8e2de2), (0xffb347, 0xe0483e), (0x36d1c4, 0x1f6fd0), (0x8f6bff, 0x3b2fb0), (0xff7eb3, 0xb0368f)][n];
+            ui.p.fill_gradient(r, radius, &[(0.0, smooth_core::color::rgb(from)), (1.0, smooth_core::color::rgb(to))], false);
+            // Rings like those of a record.
+            for k in 1..4 {
+                ui.p.arc(r.cx(), r.cy(), r.h * (0.18 + 0.09 * k as f32), 1.2, 0.0, 1.0, Color::WHITE.alpha(0.16));
+            }
+            match n {
+                0 => ui.p.icon(g::AGAIN, r, r.h * 0.3, Color::WHITE),
+                1 => ui.p.icon(g::STAR, r, r.h * 0.3, Color::WHITE),
+                _ => ui.center(&(n - 1).to_string(), r, r.h * 0.42, 600, Color::WHITE),
+            }
+        }
+        0 => {
+            let n = key.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32)) % 6;
+            let (from, to) = [(0x7c5cff, 0x3a2a8c), (0xff7a59, 0x9c2f4f), (0x25b7a3, 0x155a7a), (0xf2a93b, 0xa8482a), (0x4b8dff, 0x24388f), (0xe0609f, 0x6a2a80)][n as usize];
+            ui.p.fill_gradient(r, radius, &[(0.0, smooth_core::color::rgb(from)), (1.0, smooth_core::color::rgb(to))], false);
+            if key == "LM" {
+                ui.p.icon(g::HEART, r, r.h * 0.34, Color::WHITE);
+            } else {
+                let first: String = name.chars().next().into_iter().collect();
+                ui.center(if first.is_empty() { "♪" } else { &first }, r, r.h * 0.36, 600, Color::WHITE.alpha(0.92));
+            }
+        }
+        // Four of them side by side, as soon as there are so many.
+        4 => {
+            let (w, t) = ((r.w - 2.0) / 2.0, (r.h - 2.0) / 2.0);
+            for (n, b) in all.iter().enumerate() {
+                ui.p.image(b, rect(r.x + (n % 2) as f32 * (w + 2.0), r.y + (n / 2) as f32 * (t + 2.0), w, t), radius * 0.5, 1.0);
+            }
+        }
+        _ => ui.p.image(&all[0], r, radius, 1.0),
+    }
+}
+
+/// What plays, or is about to.
+fn stage(ui: &mut Ui, r: Rect) {
+    let st = ui.st;
+    let (white, soft, faint) = (Color::WHITE, Color::WHITE.alpha(0.74), Color::WHITE.alpha(0.26));
+    let shade = [(0.0, Color::BLACK.alpha(0.1)), (1.0, Color::BLACK.alpha(0.38))];
+    if let Some((key, name, since)) = &st.opening {
+        match st.covers.of(key).first() {
+            Some(b) => {
+                ui.p.image(b, r, 18.0, 1.0);
+                ui.p.fill(r, 18.0, Color::BLACK.alpha(0.62));
+            }
+            None => ui.p.fill(r, 18.0, music_color(st).mix(Color::BLACK, 0.62)),
+        }
+        let mut a = r.inset(14.0, 14.0);
+        a = rect(a.x, a.y + (a.h - 100.0) / 2.0, a.w, 100.0);
+        sleeve(ui, key, name, a.cut_left(a.h), 14.0);
+        a.cut_left(14.0);
+        ui.text(if name.is_empty() { "YouTube Music" } else { name }, rect(a.x, a.y + 14.0, a.w, 24.0), 17.0, 600, white);
+        ui.text("正在準備音樂…", rect(a.x, a.y + 40.0, a.w, 18.0), 12.5, 400, soft);
+        // Nothing tells how far it is. It slows down the longer it takes, and never gets there by itself.
+        let v = 1.0 - (-since.elapsed().as_secs_f32() / 3.0).exp();
+        let bar = rect(a.x, a.y + 72.0, a.w - 4.0, 4.0);
+        ui.p.fill(bar, 2.0, faint);
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * v * 0.94).max(4.0), 4.0), 2.0, white);
+        return;
+    }
+    let Some(t) = &st.track else { return };
+    match &st.backdrop {
+        Some(b) => ui.p.image(b, r, 18.0, 1.0),
+        None => ui.p.fill(r, 18.0, music_color(st).mix(Color::BLACK, 0.6)),
+    }
+    ui.p.fill_gradient(r, 18.0, &shade, false);
+    let mut a = r.inset(14.0, 14.0);
+    let at = if st.cfg.home.lyrics { a.cut_bottom(32.0) } else { rect(a.x, a.y, 0.0, 0.0) };
+    if let Some((n, now, _)) = super::home::lyrics(st) {
+        let text = if now.is_empty() { "♪" } else { now };
+        ui.out.sprites.push(Sprite { key: format!("line:{n}"), r: rect(at.x, at.y + 8.0, at.w, 25.0), draw: Drawn::Line(text.into(), 1.0), magnify: false });
+    } else if st.cfg.home.lyrics && t.now() > 6.0 {
+        ui.text("這首歌沒有同步歌詞", rect(at.x, at.y + 9.0, at.w, 22.0), 12.0, 400, Color::WHITE.alpha(0.5));
+    }
+    let cover = a.cut_left(a.h);
+    match &st.cover {
+        Some(k) => ui.p.image(&k.1, cover, 14.0, 1.0),
+        None => {
+            ui.p.fill(cover, 14.0, faint);
+            ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
+        }
+    }
+    a.cut_left(14.0);
+    ui.text(&t.title, rect(a.x, a.y, a.w, 23.0), 16.0, 600, white);
+    ui.text(&t.artist, rect(a.x, a.y + 23.0, a.w, 18.0), 12.5, 400, soft);
+    let mut keys = rect(a.x - 8.0, a.y + 42.0, a.w + 8.0, 38.0);
+    for (glyph, size, label, able, cmd) in [
+        (g::PREV, 16.0, tr("Previous"), t.can_prev, Cmd::Prev),
+        (if t.playing { g::PAUSE } else { g::PLAY }, 22.0, if t.playing { tr("Pause") } else { tr("Play") }, true, Cmd::Toggle),
+        (g::NEXT, 16.0, tr("Next"), t.can_next, Cmd::Next),
+    ] {
+        let b = keys.cut_left(40.0).center(38.0, 38.0);
+        if able {
+            super::home::key(ui, b, glyph, size, label, white, Act::Media(cmd));
+        } else {
+            ui.p.icon(glyph, b, size, faint);
+        }
+    }
+    if t.duration > 0.0 {
+        let line = rect(a.x, a.bottom() - 15.0, a.w - 4.0, 16.0);
+        let v = (t.now() / t.duration) as f32;
+        if t.can_seek {
+            super::home::slim(ui, line, v, tr("Position"), Slide::Seek, white, faint);
+        } else {
+            let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
+            ui.p.fill(bar, 2.0, faint);
+            ui.p.fill(rect(bar.x, bar.y, (bar.w * v.clamp(0.0, 1.0)).max(4.0), 4.0), 2.0, white);
+        }
+    }
+}
+
+/// Playlists and songs, one press away.
+fn songs(ui: &mut Ui, mut a: Rect) {
+    use smooth_core::songs::Song;
+    let (st, c) = (ui.st, ui.c);
+    let tint = music_color(st);
+    ui.p.fill_gradient(ui.p.area(), 24.0, &[(0.0, tint.alpha(0.2)), (1.0, tint.alpha(0.04))], false);
+    let mut head = rect(a.x, a.y, a.w, 24.0);
+    title(ui, &mut a, "選歌", "");
+    if st.track.is_some() {
+        let left = st.sleep.map(|s| s.0.saturating_duration_since(std::time::Instant::now()).as_secs().div_ceil(60));
+        let label = left.map_or(String::new(), |m| format!("{m} 分後停止"));
+        let w = if label.is_empty() { 0.0 } else { ui.p.measure(&label, 12.0, 600) + 6.0 };
+        let b = rect(head.right() - 28.0 - w, head.y - 2.0, 28.0 + w, 28.0);
+        if left.is_some() {
+            ui.p.fill(b, 14.0, tint.alpha(0.28));
+        }
+        let col = if left.is_some() { c.text } else { c.dim };
+        ui.p.icon(g::MOON, rect(b.x, b.y, 28.0, 28.0), 13.0, col);
+        ui.text(&label, rect(b.x + 26.0, b.y, w, 28.0), 12.0, 600, col);
+        ui.spot(b, "睡眠定時", 14.0, Act::Sleep).tip = Some("睡眠定時：15、30、60 分鐘後，慢慢變小聲再停止".into());
+        head.w = b.x - head.x - 8.0;
+    }
+    // Long enough for a steady hand.
+    let mut loud = rect(head.x + 48.0, head.y, head.w - 48.0, 24.0);
+    let mute = loud.cut_left(26.0).center(26.0, 26.0);
+    super::home::key(ui, mute, super::bar::volume_glyph(st), 13.0, if st.sound.muted { tr("Unmute") } else { tr("Mute") }, c.dim, Act::Mute);
+    loud.cut_left(8.0);
+    ui.right(&percent(super::home::loud(st)), loud.cut_right(36.0), 12.0, 600, c.dim);
+    loud.cut_right(10.0);
+    super::home::slim(ui, loud, super::home::loud(st), tr("Volume"), Slide::Volume, tint, c.track);
+    if st.track.is_some() || st.opening.is_some() {
+        stage(ui, a.cut_top(stage_height(st)));
+        a.cut_top(14.0);
+    }
+    let mut foot = a.cut_bottom(38.0);
+    let page = foot.cut_right(38.0);
+    ui.p.fill(page, 12.0, c.card);
+    ui.icon_button(page, g::SEARCH, "在 YouTube Music 搜尋", Act::Music);
+    foot.cut_right(8.0);
+    ui.field(foot, Field::Song, "貼上歌單或歌曲的連結", Some(g::ADD), 13.0);
+    a.cut_bottom(4.0);
+    let liked = Song::liked();
+    for (i, s) in std::iter::once(&liked).chain(&st.cfg.home.songs).enumerate() {
+        let r = rect(a.x + (i % ACROSS) as f32 * (TILE + 10.0), a.y + (i / ACROSS) as f32 * SONG, TILE, SONG - 4.0);
+        if r.bottom() > a.bottom() + 1.0 {
+            break;
+        }
+        let name = if s.name.is_empty() { "…" } else { &s.name };
+        let cover = rect(r.x, r.y, TILE, TILE);
+        sleeve(ui, s.key(), &s.name, cover, 14.0);
+        let on = st.from.as_deref() == Some(s.key()) && st.track.is_some();
+        let waits = st.opening.as_ref().is_some_and(|o| o.0 == s.key());
+        if on || waits {
+            ui.p.stroke(cover.inset(-3.0, -3.0), 17.0, 2.0, tint);
+        }
+        if on {
+            let b = rect(cover.right() - 30.0, cover.bottom() - 30.0, 24.0, 24.0);
+            ui.p.circle(b.cx(), b.cy(), 12.0, Color::BLACK.alpha(0.6));
+            ui.p.icon(if st.track.as_ref().is_some_and(|t| t.playing) { g::PAUSE } else { g::PLAY }, b, 11.0, Color::WHITE);
+        }
+        ui.center(name, rect(r.x - 3.0, cover.bottom() + 4.0, r.w + 6.0, 18.0), 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
+        // What plays already is not started all over again.
+        let act = if on { Act::Media(Cmd::Toggle) } else { Act::Play(s.clone()) };
+        let spot = ui.spot(cover, &format!("{}: {name}", tr("Play")), 14.0, act);
+        if i > 0 {
+            spot.alt = Act::Open(What::Menu(Menu::Song(i - 1)));
+        }
     }
 }
 
@@ -132,6 +341,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
+        Island::Music => songs(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -312,6 +522,12 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
     h.cut_left(9.0);
     if now - p.seen > 1800 {
+        // The Claude app writes its limits down only for a while after its own icon was used. This is that click, made for the user.
+        let claude = st.tray.iter().position(|t| t.pin_key.starts_with("app:claude:") || t.tip.starts_with("Claude"));
+        if let Some(i) = claude.filter(|_| p.id == "claude") {
+            ui.icon_button(h.cut_right(24.0).center(24.0, 24.0), g::REFRESH, "打開 Claude 的選單來更新", Act::TrayMenu(i));
+            h.cut_right(4.0);
+        }
         let old = tr("Last seen {} ago").replace("{}", &span(now - p.seen));
         let w = ui.p.measure(&old, 11.5, 400) + 4.0;
         ui.right(&old, h.cut_right(w), 11.5, 400, c.faint);
@@ -324,12 +540,14 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     for w in &p.windows {
         let mut l = q.cut_top(LIMIT);
         let w = w.current(now);
-        let v = w.used / 100.0;
-        let shown = st.cfg.ai.shown(v);
+        let lost = p.lost(&w, now);
+        let v = if lost { 0.0 } else { w.used / 100.0 };
+        let shown = if lost { 0.0 } else { st.cfg.ai.shown(v) };
         let mut t = l.cut_top(20.0);
-        ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
+        ui.right(&if lost { "—".into() } else { percent(shown) }, t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
         let left = w.resets_at - now;
         let when = match left {
+            _ if lost => "資料太舊".into(),
             _ if w.resets_at == 0 => String::new(),
             1.. => tr("resets in {}").replace("{}", &span(left)),
             _ => tr("just reset").into(),
@@ -499,9 +717,21 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
         return;
     }
     ui.p.fill(shot, 9.0, ui.c.card);
+    if let (true, Some(cover)) = (w.minimized && ui.st.hushed == Some(w.hwnd), &ui.st.cover) {
+        match &ui.st.backdrop {
+            Some(b) => ui.p.image(b, shot, 9.0, 1.0),
+            None => ui.p.fill(shot, 9.0, music_color(ui.st)),
+        }
+        let side = (shot.h - 20.0).max(0.0);
+        ui.p.image(&cover.1, shot.center(side, side), 8.0, 1.0);
+        return;
+    }
+    // The window manager keeps the last picture of a minimised one, which covers what is drawn here.
+    ui.out.thumbs.push((w.hwnd, shot));
     if !w.minimized {
-        ui.out.thumbs.push((w.hwnd, shot));
-    } else if let Some(id) = ui.st.owner.get(&w.hwnd) {
+        return;
+    }
+    if let Some(id) = ui.st.owner.get(&w.hwnd) {
         if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
             if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {
                 let side = (shot.h - 16.0).min(104.0);

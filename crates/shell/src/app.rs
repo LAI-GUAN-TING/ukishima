@@ -15,6 +15,7 @@ use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, 
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
+use smooth_core::songs::Song;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -79,6 +80,18 @@ pub enum Tick {
     Restyle,
     Display,
     Trim,
+    /// Where has the window of YouTube Music got to?
+    Song,
+    /// The pointer has rested on the picture of a window.
+    Peek,
+    /// Time to stop the music.
+    Sleep,
+    /// A little quieter.
+    Fade,
+    /// The hand has left the volume alone for a moment.
+    Settle,
+    /// The next picture of what the pill tells about the computer.
+    Event,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
@@ -107,6 +120,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub focus: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -149,6 +163,37 @@ pub struct Run {
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
+}
+
+/// A page of YouTube Music on its way.
+struct Opening {
+    /// Windows that were there before.
+    known: Vec<isize>,
+    since: Instant,
+    window: Option<isize>,
+    /// So many windows are still to come that were asked for before this one, and are not wanted any more.
+    skip: usize,
+    /// Which playlist it is; it stays out of sight and is put away as soon as it plays.
+    key: Option<String>,
+    /// What was playing before.
+    was: String,
+    /// Since when it has been playing.
+    plays: Option<Instant>,
+    /// The window that played until now. It goes when the new one has taken over, so that nothing comes and goes in between.
+    old: Option<isize>,
+    /// The installed app was asked; if it does not answer, this page goes to the browser.
+    instead: Option<String>,
+    /// The extension in Edge was asked for this one, with this number: the window that is there plays something else.
+    ask: Option<(u32, Song, Instant)>,
+    /// Picked while the window was still on its way.
+    next: Option<Song>,
+    /// A window that was there before and had to be woken up: where it opens.
+    home: Option<(i32, i32, i32, i32)>,
+}
+impl Opening {
+    fn new() -> Opening {
+        Opening { known: wins::pages(), since: Instant::now(), window: None, skip: 0, key: None, was: String::new(), plays: None, old: None, instead: None, ask: None, next: None, home: None }
+    }
 }
 
 pub struct App {
@@ -195,6 +240,21 @@ pub struct App {
     active: bool,
     tray_menu: Option<TrayMenu>,
     passing: Option<Passing>,
+    /// The window of YouTube Music that was opened from here.
+    pub ytm: Option<isize>,
+    /// Where one of these windows was last seen, for that is where the browser opens the next.
+    ytm_at: Option<(i32, i32, i32, i32)>,
+    edge: os::edge::Edge,
+    asked: u32,
+    /// How loud it was before the music began to fade, and since when it does.
+    pub fade: Option<(f32, Instant)>,
+    /// What Windows said about the sound while a hand was on it.
+    heard: Option<audio::Sound>,
+    /// The devices that were connected, once that is known.
+    joined: Option<Vec<smooth_platform::net::Bluetooth>>,
+    /// The window that is shown in full size at the moment.
+    peeking: Option<isize>,
+    song: Option<Opening>,
     // The world outside.
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
     pub covered: Vec<isize>,
@@ -247,7 +307,14 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
-        let cfg = Config::load(&file("config.toml"));
+        let mut cfg = crate::vault::load_config(&file("config.toml"));
+        if !std::mem::replace(&mut cfg.home.mixes, true) {
+            for m in smooth_core::songs::mixes() {
+                if cfg.home.songs.len() < smooth_core::songs::MOST && !cfg.home.songs.iter().any(|s| s.same(&m)) {
+                    cfg.home.songs.push(m);
+                }
+            }
+        }
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
@@ -258,15 +325,31 @@ impl App {
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
-        st.stash = store::load(&file("stash.json"));
+        st.stash = crate::vault::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        st.focus_log = store::load(&file("focus.json"));
+        st.covers = crate::covers::Covers::load(&st.cfg.home.songs);
+        // The one from before the last restart is still ours.
+        let ytm = std::fs::read_to_string(file("ytm")).ok().and_then(|s| s.trim().parse().ok()).filter(|h| wins::exists(*h) && is_ytm(&wins::title(*h)));
+        st.hushed = ytm;
+        if st.cfg.home.edge {
+            // This program may have moved since.
+            let _ = os::edge::set_up(&util::data_dir());
+        }
+        let edge = os::edge::Edge::start(link.post(Msg::Edge));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
-            media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
-            net: net::start(link.post(Msg::Net)),
+            media: {
+                media::ONLY_MUSIC.store(st.cfg.home.only_music, Relaxed);
+                media::start(link.post(Msg::Track), link.post(Msg::Players))
+            },
+            net: {
+                net::devices(link.post(Msg::Devices));
+                net::start(link.post(Msg::Net))
+            },
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
@@ -305,6 +388,15 @@ impl App {
             soft: false,
             before: 0,
             passing: None,
+            ytm,
+            ytm_at: std::fs::read_to_string(file("ytm-at")).ok().and_then(|s| serde_json::from_str(&s).ok()),
+            edge,
+            asked: 0,
+            fade: None,
+            heard: None,
+            joined: None,
+            peeking: None,
+            song: None,
             active: false,
             tray_menu: None,
             covered: vec![],
@@ -333,7 +425,10 @@ impl App {
             quit: false,
         };
         a.tidy();
-        if a.st.stash.forget_codes() {
+        let had = a.st.stash.items.len();
+        let gone = a.st.stash.forget_before(util::started());
+        a.forget_pictures(gone);
+        if a.st.stash.forget_codes() || a.st.stash.items.len() != had {
             a.unsaved.stash = true;
             a.after(Tick::Save, 1000);
         }
@@ -428,8 +523,42 @@ impl App {
         self.leave();
     }
 
+    /// The window whose picture is pointed at, and which of ours has it.
+    fn pointed_window(&self) -> Option<(isize, isize)> {
+        if !self.st.cfg.bar.peek || !matches!(self.panel(), Some(What::Windows(_))) || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) {
+            return None;
+        }
+        let (w, slot, place) = self.hover?;
+        let screen = &self.screens[self.index(w)?];
+        let (s, _) = screen.spot(slot, place?)?;
+        match s.act {
+            Act::Window(h) | Act::CloseWindow(h) if self.st.hushed != Some(h) => Some((h, screen.show)),
+            _ => None,
+        }
+    }
+    fn follow_peek(&mut self) {
+        match (self.peeking, self.pointed_window()) {
+            (Some(a), Some((b, _))) if a == b => {}
+            // From one to the next without waiting.
+            (Some(_), Some((b, over))) => {
+                self.peeking = Some(b);
+                wins::peek(Some(b), over);
+            }
+            (Some(_), None) => {
+                self.peeking = None;
+                wins::peek(None, 0);
+            }
+            (None, Some(_)) => {
+                if !self.waiting(Tick::Peek) {
+                    self.after(Tick::Peek, 220);
+                }
+            }
+            (None, None) => self.cancel(Tick::Peek),
+        }
+    }
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        self.follow_peek();
         if self.dirty != 0 {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
@@ -510,18 +639,24 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let home = self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Widget(Island::Music)));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
+        } else if playing && !home && self.st.sung().is_some() {
+            // Only the bar shows it, and that has nothing to do until the next line.
+            let line = self.st.lyrics.1.as_ref().zip(self.st.track.as_ref()).and_then(|(l, t)| smooth_core::lyrics::next(l, t.now()));
+            self.after(Tick::Second, line.map_or(30_000, |s| ((s * 1000.0) as u64 + 15).min(30_000)));
         } else if home && playing {
-            self.after(Tick::Second, 1000);
+            // A line of the lyrics turns up when it is sung, not at the next second.
+            let line = self.st.lyrics.1.as_ref().zip(self.st.track.as_ref()).and_then(|(l, t)| smooth_core::lyrics::next(l, t.now()));
+            self.after(Tick::Second, line.map_or(1000, |s| ((s * 1000.0) as u64 + 15).min(1000)));
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.event.as_ref().map(|e| e.2), self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -556,7 +691,8 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |=
+                    topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Widget(Island::Music))) || self.st.sung().is_some() { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -603,6 +739,39 @@ impl App {
                     if ours && wins::foreground() == p.holder && self.shown.panel.is_none() && wins::exists(p.before) {
                         wins::activate(p.before);
                     }
+                }
+            }
+            Tick::Song => self.song_window(),
+            Tick::Sleep => {
+                // From here on it gets quieter, and stops at the time that was asked for.
+                if self.st.track.as_ref().is_some_and(|t| t.playing) {
+                    self.fade = Some((if self.st.sound.muted { 0.0 } else { self.st.sound.volume }, Instant::now()));
+                    self.later(Tick::Fade, 0);
+                } else {
+                    self.st.sleep = None;
+                }
+                self.dirty |= topic::MEDIA;
+            }
+            Tick::Fade => self.fade_out(),
+            Tick::Settle => {
+                if matches!(self.grab, crate::input::Grab::Slide(..)) {
+                    self.after(Tick::Settle, 300);
+                } else if let Some(s) = self.heard.take() {
+                    self.message(Msg::Sound(s));
+                }
+            }
+            Tick::Event => {
+                if let Some((_, since, until)) = &self.st.event {
+                    if since.elapsed() < Duration::from_millis(1300) && *until > Instant::now() {
+                        self.after(Tick::Event, 16);
+                    }
+                    self.dirty |= topic::PILL;
+                }
+            }
+            Tick::Peek => {
+                if let Some((h, over)) = self.pointed_window() {
+                    self.peeking = Some(h);
+                    wins::peek(Some(h), over);
                 }
             }
             Tick::Haul => self.haul(),
@@ -737,7 +906,12 @@ impl App {
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                let ours = || {
+                    // The page that was asked for from this very panel, not somebody clicking elsewhere.
+                    let f = wins::foreground();
+                    self.song.as_ref().is_some_and(|o| o.key.is_some() && !o.known.contains(&f) && (o.window == Some(f) || f == 0 || wins::pages().contains(&f)))
+                };
+                if !on && !self.soft && here(&self.shown.panel) && !ours() && !self.panel().is_some_and(in_the_middle) {
                     self.close(false);
                 } else if !on {
                     if here(&self.shown.menu) {
@@ -825,6 +999,10 @@ impl App {
         if code == FLASH && self.pass_to(h) {
             return;
         }
+        // It was told not to come forward.
+        if code == FLASH && self.song.as_ref().is_some_and(|o| o.key.is_some()) {
+            return;
+        }
         if code == FLASH {
             if h != self.st.active && self.st.attention.insert(h) {
                 self.dirty |= topic::APPS;
@@ -899,6 +1077,337 @@ impl App {
             self.after(Tick::Hop, time.as_millis() as u64 + 40);
         }
     }
+    /// Play it: in the window of YouTube Music that is there, if the extension in Edge can do that, or else in a new one.
+    pub fn play_song(&mut self, s: Song) {
+        let (key, name) = (s.key().to_string(), s.name.clone());
+        if !self.edge.there() {
+            return self.open_song(s.address(), Some((key, name)));
+        }
+        self.st.from = None;
+        self.st.opening = Some((key.clone(), name.clone(), Instant::now()));
+        self.dirty |= topic::MEDIA;
+        if let Some(o) = self.song.as_mut().filter(|o| o.key.is_some() && o.ask.is_none() && o.window.is_none()) {
+            // There will be a window in a moment. A second one would only be in its way.
+            o.next = Some(s);
+            return;
+        }
+        self.asked = self.asked.wrapping_add(1);
+        if !self.edge.play(self.asked, &s.video, &s.list) {
+            return self.open_song(s.address(), Some((key, name)));
+        }
+        let was = self.st.track.as_ref().map_or(String::new(), |t| t.title.clone());
+        let mut o = self.song.take().filter(|o| o.key.is_some()).unwrap_or_else(Opening::new);
+        (o.key, o.was, o.plays, o.since) = (Some(key), was, None, Instant::now());
+        o.ask = Some((self.asked, s, Instant::now()));
+        self.song = Some(o);
+        self.later(Tick::Song, 100);
+    }
+    /// What the extension says about it.
+    fn edge_said(&mut self, said: os::edge::Said) {
+        use os::edge::{Is, Said};
+        match said {
+            Said::There(on) => {
+                self.st.edge = on;
+                self.dirty |= topic::VIEW;
+                if !on {
+                    self.ask_failed(true);
+                }
+            }
+            Said::Answer(n, is) => {
+                let Some(o) = self.song.as_mut().filter(|o| o.ask.as_ref().is_some_and(|a| a.0 == n)) else { return };
+                match is {
+                    Is::Playing => {
+                        o.plays = Some(Instant::now());
+                        self.song_window();
+                    }
+                    Is::None => self.ask_failed(true),
+                    Is::Failed => self.ask_failed(false),
+                    Is::Moving | Is::Dropped => {}
+                }
+            }
+        }
+    }
+    /// It cannot be played in the window that is there. `anew`: because there is none.
+    fn ask_failed(&mut self, anew: bool) {
+        let Some((_, s, _)) = self.song.as_mut().and_then(|o| o.ask.take()) else { return };
+        if anew {
+            let (key, name) = (s.key().to_string(), s.name.clone());
+            return self.open_song(s.address(), Some((key, name)));
+        }
+        let page = self.song.as_ref().and_then(|o| o.window).or_else(song_page);
+        self.reveal();
+        self.close(false);
+        self.dirty |= topic::MEDIA;
+        if let Some(h) = page {
+            wins::activate(h);
+        }
+        self.say("YouTube Music 沒有自己開始播放", "在視窗裡按一下播放就可以");
+    }
+    /// Open a page of YouTube Music: something to play out of sight, or the page itself in a small window next to the bar.
+    pub fn open_song(&mut self, url: String, play: Option<(String, String)>) {
+        if play.is_some() && self.st.track.as_ref().is_some_and(|t| t.playing) {
+            // Two at once are no music.
+            let _ = self.to.media.send(media::Cmd::Toggle);
+        }
+        // Only a window that was opened from here is ours to close.
+        let mut old = self.ytm.take().filter(|h| wins::exists(*h));
+        let mut skip = 0;
+        if let Some(o) = self.song.take().filter(|o| o.key.is_some()) {
+            // Still on its way and out of sight: it goes as it came.
+            if let Some(h) = o.window {
+                wins::close_unseen(h);
+            }
+            // They come in the order in which they were asked for.
+            skip = o.skip + usize::from(o.window.is_none() && o.since.elapsed() < Duration::from_secs(6));
+            old = o.old;
+        }
+        if play.is_none() {
+            if let Some(h) = old.take() {
+                wins::close(h);
+            }
+            self.expect();
+        } else {
+            wins::hold_front(true);
+        }
+        // As an app of its own it has a say of its own about what plays, apart from the rest of the browser.
+        let installed = self.st.apps.iter().any(|a| a.name == "YouTube Music");
+        let was = self.st.track.as_ref().map_or(String::new(), |t| t.title.clone());
+        let key = play.as_ref().map(|p| p.0.clone());
+        let hides = key.is_some();
+        self.st.from = None;
+        self.st.opening = play.map(|(key, name)| (key, name, Instant::now()));
+        self.song = Some(Opening { skip, key, was, old, instead: installed.then(|| url.clone()), ..Opening::new() });
+        if let Some(o) = self.song.as_ref().filter(|o| o.key.is_some()) {
+            wins::veil_next(o.known.clone(), o.skip, is_ytm);
+        }
+        let last = self.song.as_ref().filter(|o| o.key.is_some()).and_then(|o| o.old);
+        // Without one to send ahead, the new one shows up for a moment where the last one was closed.
+        let at = self.ytm_at.filter(|_| hides && last.is_none());
+        let ours: Vec<isize> = self.screens.iter().flat_map(|s| [s.show, s.input]).collect();
+        let known = self.song.as_ref().map_or(vec![], |o| o.known.clone());
+        util::thread("open", move || {
+            // With its shadow.
+            let cover = at.and_then(|(x, y, w, t)| wins::Cover::new((x - 40, y - 40, w + 80, t + 80), &ours));
+            // The browser opens a window next to the last one, so that has to be out of the way first.
+            if let Some(h) = last {
+                wins::clear_the_way(h);
+            }
+            if installed {
+                util::open_in_app(smooth_core::songs::APP, &url);
+            } else {
+                util::open_page(&url);
+            }
+            if let Some(c) = cover {
+                c.until_veiled(&known, is_ytm);
+            }
+        });
+        self.dirty |= topic::MEDIA;
+        self.later(Tick::Song, 15);
+    }
+    /// Whatever is still kept out of sight can be seen again.
+    pub fn reveal(&mut self) {
+        self.st.opening = None;
+        if let Some(o) = self.song.take().filter(|o| o.key.is_some()) {
+            wins::hold_front(false);
+            match o.window {
+                Some(h) => wins::veil(h, false),
+                None if o.ask.is_none() => self.ytm = o.old,
+                None => {}
+            }
+            if let Some(h) = o.old.filter(|h| o.window.is_some() && wins::exists(*h)) {
+                wins::close_unseen(h);
+            }
+        }
+    }
+    fn song_window(&mut self) {
+        let Some(mut o) = self.song.take() else { return };
+        let hide = o.key.is_some();
+        if let Some((_, _, since)) = &o.ask {
+            if let Some(t) = o.plays {
+                // Windows tells a little later what it is.
+                let known = self.st.track.as_ref().is_some_and(|t| t.playing && !t.title.is_empty() && t.title != o.was);
+                if !known && t.elapsed() < Duration::from_millis(2500) {
+                    self.song = Some(o);
+                    return self.after(Tick::Song, 80);
+                }
+                self.st.opening = None;
+                self.st.from = o.key.clone();
+                self.dirty |= topic::MEDIA;
+                self.learn_cover();
+                if o.window.is_none() {
+                    return;
+                }
+                // The rest is the same as for a window that has just come.
+                o.ask = None;
+            } else {
+                let late = since.elapsed() > Duration::from_secs(20);
+                // It works out of sight as long as something plays. After a longer silence it sleeps.
+                let quiet = !self.st.track.as_ref().is_some_and(|t| t.playing);
+                if o.window.is_none() && since.elapsed() > Duration::from_millis(if quiet { 300 } else { 2000 }) {
+                    // Not one that can be seen, nor a whole browser with a tab of it.
+                    o.window = song_page().filter(|h| wins::is_down(*h) && !wins::title(*h).contains("Edge"));
+                    o.home = o.window.and_then(wins::wake);
+                }
+                self.song = Some(o);
+                if late {
+                    return self.ask_failed(false);
+                }
+                return self.after(Tick::Song, 250);
+            }
+        }
+        if let Some(h) = o.window {
+            let t = wins::title(h);
+            if !wins::exists(h) || !t.is_empty() && !is_ytm(&t) && !t.contains("YouTube") {
+                // It was something else after all.
+                wins::veil(h, false);
+                self.ytm = None;
+                o.known.push(h);
+                o.window = None;
+            }
+        }
+        if o.window.is_none() {
+            let new = wins::pages().into_iter().find(|h| !o.known.contains(h) && wins::visible(*h) && is_ytm(&wins::title(*h)));
+            if let Some(h) = new.filter(|_| o.skip > 0) {
+                o.skip -= 1;
+                o.known.push(h);
+                wins::close_unseen(h);
+            } else if let Some(h) = new {
+                self.ytm = Some(h);
+                o.window = Some(h);
+                let _ = std::fs::write(file("ytm"), h.to_string());
+                if !hide {
+                    self.beside_bar(h);
+                    return;
+                }
+                wins::veil(h, true);
+                wins::to_corner(h);
+                wins::hold_front(false);
+                self.last_seen(None);
+                if wins::root_owner(wins::foreground()) == h {
+                    // It has taken the keyboard all the same, which goes back to the panel, or to whoever had it.
+                    match self.panel_input() {
+                        Some(i) => win::focus(i),
+                        None if self.st.active != h && wins::exists(self.st.active) => wins::front(self.st.active),
+                        None => {}
+                    }
+                }
+            }
+        }
+        if o.window.is_some() {
+            if let Some(s) = o.next.take() {
+                self.song = Some(o);
+                return self.play_song(s);
+            }
+        }
+        let gone = o.since.elapsed();
+        if hide {
+            self.dirty |= topic::MEDIA;
+            let plays = self.st.track.as_ref().is_some_and(|t| t.playing && !t.title.is_empty() && (t.title != o.was || t.now() < 15.0 && gone.as_secs() > 2));
+            if plays && o.plays.is_none() {
+                o.plays = Some(Instant::now());
+                self.st.opening = None;
+                self.st.from = o.key.clone();
+                self.learn_cover();
+            }
+            // The page goes on loading for a while after the first sound.
+            if o.plays.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) {
+                if let Some(h) = o.window {
+                    self.st.hushed = Some(h);
+                    if let Some(home) = o.home.or_else(|| self.beside()) {
+                        wins::hand_over(h, home, o.old.filter(|h| wins::exists(*h)));
+                    }
+                }
+                return;
+            }
+            if o.plays.is_none() && gone > Duration::from_secs(16) {
+                // It wants something: to sign in, or a click. Then it has to be seen.
+                self.song = Some(o);
+                let h = self.song.as_ref().and_then(|o| o.window);
+                self.reveal();
+                self.close(false);
+                if let Some(h) = h {
+                    self.beside_bar(h);
+                    wins::activate(h);
+                    self.say("YouTube Music 沒有自己開始播放", "在視窗裡按一下播放就可以");
+                }
+                return;
+            }
+        }
+        if o.window.is_none() && o.plays.is_none() && gone > Duration::from_secs(9) {
+            if let Some(url) = o.instead.take() {
+                util::thread("open", move || {
+                    util::open_page(&url);
+                });
+            }
+        }
+        if gone < Duration::from_secs(30) {
+            let next = if o.window.is_none() { 15 } else { 80 };
+            self.song = Some(o);
+            self.after(Tick::Song, next);
+        } else {
+            self.song = Some(o);
+            self.reveal();
+        }
+    }
+    /// Keep in mind where the browser opens the next window of YouTube Music.
+    fn last_seen(&mut self, at: Option<(i32, i32, i32, i32)>) {
+        if self.ytm_at != at {
+            self.ytm_at = at;
+            let _ = std::fs::write(file("ytm-at"), serde_json::to_string(&at).unwrap_or_default());
+        }
+    }
+    /// Where the keyboard belongs while a panel is open.
+    fn panel_input(&self) -> Option<isize> {
+        let p = self.shown.panel.as_ref().filter(|_| !self.soft)?;
+        self.screen(p.monitor).map(|s| s.input)
+    }
+    /// The tile of a playlist shows what was heard from it.
+    fn learn_cover(&mut self) {
+        let st = &mut self.st;
+        if let (Some(key), Some(t), Some(c)) = (&st.from, &st.track, &st.cover) {
+            if t.playing && !t.title.is_empty() {
+                st.covers.learn(key, &t.title, &c.0);
+            }
+        }
+    }
+    /// As if it came out of the bar: the size of a phone, above the music button.
+    pub fn beside_bar(&self, h: isize) {
+        if let Some(r) = self.beside() {
+            wins::place(h, r);
+        }
+    }
+    fn beside(&self) -> Option<(i32, i32, i32, i32)> {
+        let s = self.screen(self.here()).or(self.screens.first())?;
+        let (_, top, _, bottom) = s.area(&self.st);
+        let px = |v: f32| (v * s.scale).round() as i32;
+        let below = self.st.cfg.bar.edge == Edge::Bottom;
+        let room = if below { top - s.m.y } else { s.m.y + s.m.h - bottom } - px(20.0);
+        let (w, t) = (px(440.0), px(700.0).min(room));
+        let mid = s.m.x + s.island(Island::Music).map_or(s.m.w / 2, |r| px(r.cx()));
+        let x = (mid - w / 2).clamp(s.m.x + px(8.0), s.m.x + s.m.w - w - px(8.0));
+        Some((x, if below { top - px(6.0) - t } else { bottom + px(6.0) }, w, t))
+    }
+    /// Look up the words of what is playing, once for each song. A browser reports every video, and those are nobody's
+    /// business: it has to be playing next to an open window of YouTube Music, or in a player of its own.
+    fn lyrics(&mut self) {
+        let st = &mut self.st;
+        let Some(t) = st.track.as_ref().filter(|_| st.cfg.home.media && st.cfg.home.lyrics) else { return };
+        if t.title.is_empty() || t.artist.is_empty() || !(30.0..1500.0).contains(&t.duration) {
+            return;
+        }
+        let app = t.app.to_lowercase();
+        // The one that was opened from here may be out of sight, and then it is not in the list of windows.
+        let own = self.ytm.is_some_and(wins::exists);
+        let player = own || ["music.youtube", "spotify", "applemusic", "zunemusic", "kkbox", "tidal", "foobar"].iter().any(|p| app.contains(p));
+        if !player && !st.wins.iter().any(|w| wins::title(w.hwnd).contains("YouTube Music")) {
+            return;
+        }
+        let key = format!("{}\n{}\n{}", t.title, t.artist, t.duration.round());
+        if st.lyrics.0 != key {
+            st.lyrics = (key.clone(), None);
+            jobs::lyrics(&self.link, key, &t.title, &t.artist, t.duration);
+        }
+    }
     /// Another window came to the front.
     fn activated(&mut self) {
         let h = wins::root_owner(wins::foreground());
@@ -922,6 +1431,14 @@ impl App {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
             }
+            Msg::Edge(s) => self.edge_said(s),
+            // Between two playlists there is nothing for a moment. The bar need not tell.
+            Msg::Track(None) if st.opening.is_some() => {
+                if let Some(t) = &mut st.track {
+                    t.playing = false;
+                }
+                self.dirty |= topic::MEDIA;
+            }
             Msg::Track(t) => {
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
@@ -929,12 +1446,16 @@ impl App {
                         if !st.cover.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(&c.0, &p)) {
                             let tint = smooth_core::color::accent(&p.rgba());
                             st.cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), tint));
+                            let b = p.backdrop();
+                            st.backdrop = Some(Bitmap::new(b.w, b.h, b.bgra));
                         }
                     }
-                    None => st.cover = None,
+                    None => (st.cover, st.backdrop) = (None, None),
                 }
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                self.learn_cover();
+                self.lyrics();
             }
             Msg::Levels(v) => {
                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
@@ -948,7 +1469,12 @@ impl App {
             Msg::Sound(s) => {
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
-                if !mine && st.sound != s {
+                if mine || self.waiting(Tick::Settle) {
+                    self.heard = Some(s);
+                    return;
+                }
+                let st = &mut self.st;
+                if st.sound != s {
                     let turned = st.sound.device == s.device && (st.sound.volume, st.sound.muted) != (s.volume, s.muted);
                     st.sound = s;
                     self.dirty |= topic::SOUND;
@@ -957,6 +1483,7 @@ impl App {
                     }
                 }
             }
+            Msg::Devices(v) => self.devices(v),
             Msg::Net(n) => {
                 if st.net != n {
                     st.net = n;
@@ -1040,6 +1567,10 @@ impl App {
                     self.dirty |= topic::ICONS;
                 }
                 st.apps = v;
+                let own = st.apps.iter().any(|a| a.name == "YouTube Music");
+                if media::INSTALLED.swap(own, Relaxed) != own {
+                    let _ = self.to.media.send(media::Cmd::Sessions);
+                }
                 self.mend_pins();
                 self.windows();
                 self.refresh_search();
@@ -1099,6 +1630,15 @@ impl App {
                 // Perhaps there is no network yet.
                 None => self.later(Tick::Weather, 60_000),
             },
+            Msg::NoPlace => {
+                // Not again and again: it stays off until it is chosen once more.
+                self.set(|c| {
+                    if c.weather.town.as_ref().is_some_and(|t| t.is_here()) {
+                        c.weather.town = None;
+                    }
+                });
+                self.say("抓不到目前位置", "請到 Windows 設定 → 隱私權與安全性 → 位置，開啟定位服務和桌面應用程式的位置權限，或改用搜尋城市");
+            }
             Msg::Towns(v) => {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
@@ -1106,6 +1646,21 @@ impl App {
             Msg::Events(v) => {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
+            }
+            Msg::Named(s, name) => {
+                let n = st.cfg.home.songs.len();
+                let name = name.unwrap_or_else(|| format!("歌單 {}", n + 1));
+                self.set(move |c| {
+                    if let Some(x) = c.home.songs.iter_mut().find(|x| x.same(&s) && x.name.is_empty()) {
+                        x.name = name;
+                    }
+                });
+            }
+            Msg::Lyrics(key, found) => {
+                if st.lyrics.0 == key {
+                    st.lyrics.1 = found;
+                    self.dirty |= topic::MEDIA;
+                }
             }
             Msg::Github(v) => {
                 st.github = v;
@@ -1123,12 +1678,6 @@ impl App {
                 self.limits();
             }
             Msg::Release(a) => self.newest(a),
-            Msg::Fetched(v) => {
-                if st.update.busy() {
-                    st.update.stage = Stage::Fetching(v);
-                    self.dirty |= topic::UPDATE;
-                }
-            }
             Msg::Updated(Ok(())) => {
                 st.update.stage = Stage::Ready;
                 self.dirty |= topic::UPDATE;
@@ -1346,8 +1895,8 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        wins::FOLLOW.store(matches!(c.bar.hide, Hide::Covered | Hide::Maximized), Relaxed);
+        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && (c.general.replace_taskbar || c.bar.edge == Edge::Top) && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1390,7 +1939,29 @@ impl App {
 
     /// Read the list of windows and match them with apps.
     pub fn windows(&mut self) {
-        let list = self.lister.list();
+        let mut list = self.lister.list();
+        let changing = self.song.as_ref().filter(|o| o.key.is_some());
+        if let Some(o) = changing {
+            // One page takes over from another behind the scenes. On the bar it is the same app all along.
+            list.retain(|w| o.known.contains(&w.hwnd) || !is_ytm(&w.title));
+        }
+        // Nor does it go away while its window is up unseen.
+        let unseen = [changing.and_then(|o| o.old), changing.and_then(|o| o.home.and(o.window)), self.st.hushed.filter(|_| changing.is_none())];
+        for h in unseen.into_iter().flatten().filter(|h| wins::exists(*h)) {
+            if let Some(w) = self.st.wins.iter().find(|w| w.hwnd == h && !list.iter().any(|l| l.hwnd == h)) {
+                list.push(w.clone());
+            }
+        }
+        // Opened by hand, and began where the last one was hidden.
+        for w in list.iter().filter(|_| changing.is_none()).filter(|w| !w.minimized && is_ytm(&w.title) && wins::cornered(w.hwnd)) {
+            self.beside_bar(w.hwnd);
+        }
+        if let Some(at) = list.iter().filter(|_| self.song.is_none()).find(|w| !w.minimized && is_ytm(&w.title)).and_then(|w| wins::bounds(w.hwnd)) {
+            self.last_seen(Some(at));
+        }
+        if self.st.hushed.is_some_and(|h| list.iter().any(|w| w.hwnd == h && !w.minimized)) && self.song.is_none() {
+            self.st.hushed = None;
+        }
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
@@ -1452,7 +2023,12 @@ impl App {
         self.reached.clear();
         for s in &self.screens {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
-            if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
+            let leaves = match self.st.cfg.bar.hide {
+                Hide::Covered => self.st.wins.iter().any(reaches),
+                Hide::Maximized => self.st.wins.iter().any(|w| wins::maximised(w.hwnd) && reaches(w)),
+                Hide::Never | Hide::Always => false,
+            };
+            if leaves {
                 self.reached.push(s.m.id);
             }
             // What is in front on that screen decides, not only what has the keyboard.
@@ -1543,7 +2119,7 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        st.volume_until.is_some_and(|t| t > now) || st.event.as_ref().is_some_and(|e| e.2 > now) && !full || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -1577,7 +2153,84 @@ impl App {
             self.st.battery = b;
             self.dirty |= topic::POWER;
         }
+        if let (Some(a), Some(b)) = (before, b) {
+            if a.plugged != b.plugged {
+                self.tell(Happening::Power(b));
+            } else if !b.plugged && [20, 10, 5].iter().any(|l| a.percent > *l && b.percent <= *l) {
+                self.tell(Happening::Low(b.percent));
+            }
+        }
         power_source_changed(before, b)
+    }
+    /// The pill tells something about the computer.
+    fn tell(&mut self, e: Happening) {
+        if !self.st.cfg.alerts.events {
+            return;
+        }
+        let now = Instant::now();
+        self.st.event = Some((e, now, now + Duration::from_millis(4200)));
+        self.dirty |= topic::PILL;
+        if !self.motion.reduced {
+            self.later(Tick::Event, 16);
+        }
+    }
+    fn devices(&mut self, v: Vec<smooth_platform::net::Bluetooth>) {
+        let was = self.joined.replace(v.clone());
+        // What was there at the beginning is no news.
+        let Some(was) = was else { return };
+        let on = |l: &[smooth_platform::net::Bluetooth], n: &str| l.iter().any(|d| d.connected && d.name == n);
+        if let Some(d) = v.iter().find(|d| d.connected && !on(&was, &d.name)) {
+            self.tell(Happening::Device(d.clone()));
+        } else if let Some(d) = was.iter().find(|d| d.connected && !on(&v, &d.name)) {
+            self.tell(Happening::Device(smooth_platform::net::Bluetooth { connected: false, ..d.clone() }));
+        }
+    }
+    /// Quieter and quieter until the music stops; then everything is as loud as it was.
+    fn fade_out(&mut self) {
+        let Some((loud, since)) = self.fade else {
+            // Somebody has turned the volume: it still stops, but as loud as they want it.
+            if self.st.sleep.is_some() {
+                let left = self.st.sleep.map_or(0, |s| s.0.saturating_duration_since(Instant::now()).as_millis() as u64);
+                if left > 0 {
+                    return self.after(Tick::Fade, left);
+                }
+                self.st.sleep = None;
+                if self.st.track.as_ref().is_some_and(|t| t.playing) {
+                    let _ = self.to.media.send(media::Cmd::Toggle);
+                }
+                self.dirty |= topic::MEDIA;
+            }
+            return;
+        };
+        let part = since.elapsed().as_secs_f32() / FADE.as_secs_f32();
+        let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
+        if part < 1.0 && playing && self.st.sleep.is_some() {
+            if loud > 0.0 {
+                let v = (loud * (1.0 - part).powf(1.5)).max(0.005);
+                let _ = self.to.audio.send(audio::Cmd::Volume(v));
+            }
+            return self.after(Tick::Fade, 200);
+        }
+        if self.st.sleep.take().is_some() && playing {
+            let _ = self.to.media.send(media::Cmd::Toggle);
+            // Not louder again before it is silent.
+            self.dirty |= topic::MEDIA;
+            return self.after(Tick::Fade, 1500);
+        }
+        self.fade = None;
+        if loud > 0.0 {
+            let _ = self.to.audio.send(audio::Cmd::Volume(loud));
+        }
+    }
+    /// The timer ends, one way or the other. If it was for focus, that counts.
+    pub fn log_focus(&mut self, done: bool) {
+        if let Some(t) = self.st.timer.as_ref().filter(|t| t.focus) {
+            let secs = t.total - t.left().as_secs() as i64;
+            let today = self.st.today();
+            self.st.focus_log.add(today, secs, done);
+            self.unsaved.focus = true;
+            self.after(Tick::Save, 400);
+        }
     }
     fn refresh_power(&mut self) {
         let _ = self.to.power.send(power::Pick::Refresh);
@@ -1706,6 +2359,7 @@ impl App {
             }
             What::Clips => self.open_clips(),
             What::Home => {
+                self.lyrics();
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
             }
@@ -2034,8 +2688,8 @@ impl App {
         self.after(Tick::Clean, 40_000);
         let own = own.to_string();
         match news {
-            Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
-            Some(News::Failed(v)) => self.say_update(&tr("Smooth {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
+            Some(News::Updated) => self.say_update(&tr("Ukishima is now {}").replace("{}", &own), tr("Click to see what is new")),
+            Some(News::Failed(v)) => self.say_update(&tr("Ukishima {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
             None => {}
         }
     }
@@ -2080,7 +2734,7 @@ impl App {
             if looking {
                 return;
             }
-            self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
+            self.say_update(&tr("Ukishima {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
         }
     }
     /// A timer goes on in the next copy.
@@ -2092,11 +2746,16 @@ impl App {
     }
 
     fn timer_done(&mut self) {
+        self.log_focus(true);
         let Some(t) = self.st.timer.take() else { return };
         unsafe {
             let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
         }
-        let len = smooth_core::i18n::exact(t.total);
+        let mut len = smooth_core::i18n::exact(t.total);
+        if t.focus {
+            let (secs, n) = self.st.focus_log.on(self.st.today());
+            len = format!("今天第 {n} 次，共 {}", smooth_core::i18n::span(secs));
+        }
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
         self.dirty |= topic::TIMER;
     }
@@ -2166,6 +2825,13 @@ impl App {
         if now.general.updates && !was.general.updates {
             self.look_for_update();
         }
+        os::media::ONLY_MUSIC.store(now.home.only_music, Relaxed);
+        if was.home.edge && !now.home.edge {
+            os::edge::forget(&util::data_dir());
+        }
+        if was.home.only_music != now.home.only_music {
+            let _ = self.to.media.send(os::media::Cmd::Sessions);
+        }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();
             self.later(Tick::Github, 0);
@@ -2190,7 +2856,7 @@ impl App {
         let st = &self.st;
         let mut ok = true;
         if u.config {
-            ok &= st.cfg.save(&file("config.toml")).is_ok();
+            ok &= crate::vault::save_config(&st.cfg, &file("config.toml")).is_ok();
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();
@@ -2199,10 +2865,13 @@ impl App {
             ok &= store::save(&file("events.json"), &st.own).is_ok();
         }
         if u.stash {
-            ok &= store::save(&file("stash.json"), &st.stash).is_ok();
+            ok &= crate::vault::save(&file("stash.json"), &st.stash).is_ok();
         }
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
+        }
+        if u.focus {
+            ok &= store::save(&file("focus.json"), &st.focus_log).is_ok();
         }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
@@ -2215,6 +2884,14 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        if self.peeking.take().is_some() {
+            wins::peek(None, 0);
+        }
+        self.reveal();
+        if let Some((loud, _)) = self.fade.take().filter(|f| f.0 > 0.0) {
+            let _ = self.to.audio.send(audio::Cmd::Volume(loud));
+            std::thread::sleep(Duration::from_millis(120));
+        }
         self.screen_time();
         self.save();
         audio::stop_listening();
@@ -2237,10 +2914,21 @@ impl App {
     }
 }
 
-/// Whether Smooth should step aside for a game.
+/// How long the music takes to fade away at bedtime.
+pub const FADE: Duration = Duration::from_secs(30);
+
+/// The window of YouTube Music that is there.
+fn song_page() -> Option<isize> {
+    wins::pages().into_iter().find(|h| wins::visible(*h) && is_ytm(&wins::title(*h)))
+}
+fn is_ytm(title: &str) -> bool {
+    title.contains("YouTube Music") || title.contains("music.youtube.com")
+}
+
+/// Whether Ukishima should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
-/// instead of opening Smooth's bar and Start menu underneath it.
+/// instead of opening Ukishima's bar and Start menu underneath it.
 fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: bool, front_is_shell_overlay: bool) -> bool {
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }

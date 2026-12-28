@@ -23,11 +23,11 @@ choice!(
 );
 choice!(
     /// When the bar leaves by itself.
-    Hide { Never, Covered, Always }
+    Hide { Never, Covered, Maximized, Always }
 );
 choice!(
-    /// Which limit of an account stands for all of them.
-    Number { Fullest, Session, Week }
+    /// Which limit of an account stands for all of them, or each of them side by side.
+    Number { Fullest, Session, Week, Both }
 );
 choice!(
     /// What the numbers and rings of the AI limits stand for.
@@ -104,6 +104,7 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    Music,
     ShowDesktop,
 }
 
@@ -121,6 +122,7 @@ impl Island {
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
+        Island::Music,
         Island::ShowDesktop,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
@@ -198,6 +200,8 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
+    /// Pointing at the picture of a window shows the window itself.
+    pub peek: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -231,12 +235,24 @@ impl Bar {
 #[serde(default)]
 pub struct Home {
     pub media: bool,
+    /// Leaves out films and other videos.
+    pub only_music: bool,
+    /// Change playlists in the window of YouTube Music that is there, with the help of an extension in Edge.
+    pub edge: bool,
+    /// Asks lrclib.net for the words of the song.
+    pub lyrics: bool,
     pub timer: bool,
     pub stash: bool,
     pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// Playlists and songs in the panel of the music button.
+    pub songs: Vec<crate::songs::Song>,
+    /// The personal mixes have been put there once; whoever removes one does not get it back.
+    pub mixes: bool,
+    /// The line being sung, in the bar.
+    pub sung: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -266,6 +282,8 @@ pub struct Alerts {
     pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
+    /// Plugged in, running low, headphones connected: the pill tells for a moment.
+    pub events: bool,
     pub muted: Vec<String>,
 }
 
@@ -276,7 +294,7 @@ pub struct Games {
     pub exes: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feeds {
     pub github: String,
@@ -308,15 +326,16 @@ impl Default for General {
             language: crate::i18n::AUTO.into(),
             name: String::new(),
             size: Size::Normal,
-            replace_taskbar: true,
-            win_key: true,
-            alt_tab: true,
-            media_keys: true,
-            clips_key: true,
+            // Safe build: whatever takes something over or reads along starts switched off.
+            replace_taskbar: false,
+            win_key: false,
+            alt_tab: false,
+            media_keys: false,
+            clips_key: false,
             clock: Clock::Auto,
-            week_starts_monday: true,
+            week_starts_monday: false,
             welcomed: false,
-            updates: true,
+            updates: false,
         }
     }
 }
@@ -339,7 +358,7 @@ impl Default for Bar {
     fn default() -> Self {
         use Island::*;
         Self {
-            edge: Edge::Bottom,
+            edge: Edge::Top,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -350,6 +369,7 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            peek: true,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
@@ -361,7 +381,21 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self {
+            media: true,
+            only_music: true,
+            edge: false,
+            lyrics: false,
+            timer: true,
+            stash: false,
+            todo: true,
+            notifications: false,
+            calendar: true,
+            focus_minutes: 25,
+            songs: vec![],
+            mixes: false,
+            sung: true,
+        }
     }
 }
 impl Default for WeatherCfg {
@@ -376,7 +410,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: false, codes: false, seconds: 6, agents: Agents::Off, shots: false, events: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -384,15 +418,10 @@ impl Default for Games {
         Self { step_aside: true, exes: vec![] }
     }
 }
-impl Default for Feeds {
-    fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
-    }
-}
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: false, claude: false, codex: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -443,7 +472,14 @@ impl Config {
     pub fn reads_notifications(&self) -> bool {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes
     }
+    /// Safe build: what was taken out stays off, and addresses that would be refused are not kept.
+    fn hold_off(&mut self) {
+        self.general.updates = false;
+        self.feeds.calendars.retain(|u| u.starts_with(crate::allow::CALENDAR) || u.starts_with("sealed:"));
+        self.ai.sources.retain(|s| !s.starts_with("http"));
+    }
     pub fn repair(&mut self) {
+        self.hold_off();
         // A language this version does not have, from a newer one or a typo, follows the system.
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
@@ -490,6 +526,17 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    #[test]
+    fn what_was_taken_out_stays_off() {
+        let c = Config::parse(
+            "[general]\nupdates = true\nwin_key = true\n[feeds]\ncalendars = [\"https://a.example/x.ics\", \"https://calendar.google.com/calendar/ical/a/basic.ics\"]\n[ai]\nsources = [\"https://a.example/x.json\"]",
+        );
+        assert!(!c.general.updates && c.general.win_key);
+        assert_eq!(c.feeds.calendars, ["https://calendar.google.com/calendar/ical/a/basic.ics"]);
+        assert!(c.ai.sources.is_empty());
+        let d = Config::default();
+        assert!(!(d.general.win_key || d.general.alt_tab || d.feeds.clipboard || d.reads_notifications()));
+    }
     #[test]
     fn round_trip() {
         let mut c = Config::default();

@@ -44,6 +44,10 @@ pub fn data_dir() -> PathBuf {
     base.join(smooth_core::APP)
 }
 
+/// When Windows was started, in seconds since 1970.
+pub fn started() -> i64 {
+    now() - (unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 1000) as i64
+}
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -246,6 +250,20 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
 pub fn open(target: &str) -> bool {
     run(target, "", false)
 }
+/// Open a page in a window of its own, without tabs, in the browser the user has chosen. With any other browser it is an ordinary tab.
+pub fn open_page(url: &str) -> bool {
+    let choice = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice";
+    let id = reg_text(HKEY_CURRENT_USER, choice, "ProgId").unwrap_or_default().to_lowercase();
+    let browser = [("msedge", "msedge.exe"), ("chrome", "chrome.exe"), ("brave", "brave.exe")].into_iter().find(|b| id.starts_with(b.0));
+    browser.is_some_and(|b| run(b.1, &format!("--app={url}"), false)) || open(url)
+}
+/// The same page in an app that was installed from that browser. Nothing tells whether that worked; no window comes if not.
+pub fn open_in_app(app: &str, url: &str) -> bool {
+    let choice = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice";
+    let id = reg_text(HKEY_CURRENT_USER, choice, "ProgId").unwrap_or_default().to_lowercase();
+    let browser = if id.starts_with("chrome") { "chrome.exe" } else { "msedge.exe" };
+    run(browser, &format!("--app-id={app} --app-launch-url-for-shortcuts-menu-item={url}"), false)
+}
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     unsafe {
@@ -302,6 +320,27 @@ pub fn sha256(b: &[u8]) -> String {
     let mut sum = [0u8; 32];
     let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut sum) }.is_ok();
     sum.iter().filter(|_| ok).map(|b| format!("{b:02x}")).collect()
+}
+/// Seal something so that only this user on this PC can open it (DPAPI).
+pub fn seal(b: &[u8]) -> Option<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::*;
+    dpapi(b, |i, o| unsafe { CryptProtectData(i, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, o) })
+}
+pub fn unseal(b: &[u8]) -> Option<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::*;
+    dpapi(b, |i, o| unsafe { CryptUnprotectData(i, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, o) })
+}
+fn dpapi(b: &[u8], f: impl Fn(*const windows::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB, *mut windows::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB) -> Result<()>) -> Option<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB;
+    let i = CRYPT_INTEGER_BLOB { cbData: u32::try_from(b.len()).ok()?, pbData: b.as_ptr() as *mut u8 };
+    let mut o = CRYPT_INTEGER_BLOB::default();
+    f(&i, &mut o).ok()?;
+    // SAFETY: Windows filled in a buffer of that length, which is ours to free.
+    unsafe {
+        let v = std::slice::from_raw_parts(o.pbData, o.cbData as usize).to_vec();
+        let _ = LocalFree(Some(HLOCAL(o.pbData as _)));
+        Some(v)
+    }
 }
 pub fn file_stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()

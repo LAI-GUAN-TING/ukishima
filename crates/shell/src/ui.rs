@@ -26,6 +26,9 @@ pub mod g {
     pub const PAUSE: char = '\u{F8AE}';
     pub const NEXT: char = '\u{F8AD}';
     pub const PREV: char = '\u{F8AC}';
+    pub const HEART: char = '\u{EB52}';
+    pub const AGAIN: char = '\u{E8EE}';
+    pub const STAR: char = '\u{E735}';
     pub const BELL: char = '\u{EA8F}';
     pub const CALENDAR: char = '\u{E787}';
     pub const ADD: char = '\u{E710}';
@@ -86,6 +89,7 @@ pub mod g {
     pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';
+    pub const MUSIC: char = '\u{E8D6}';
     pub const BATTERY: [char; 11] = ['\u{E850}', '\u{E851}', '\u{E852}', '\u{E853}', '\u{E854}', '\u{E855}', '\u{E856}', '\u{E857}', '\u{E858}', '\u{E859}', '\u{E83F}'];
     pub const CHARGING: [char; 11] = ['\u{E85A}', '\u{E85B}', '\u{E85C}', '\u{E85D}', '\u{E85E}', '\u{E85F}', '\u{E860}', '\u{E861}', '\u{E862}', '\u{E83E}', '\u{EA93}'];
 }
@@ -141,6 +145,10 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start.
     Mark,
+    /// A line of lyrics and how bright it is. It glides up when its turn comes.
+    Line(String, f32),
+    /// An icon with, if there is any, a word next to it and a number on it.
+    Tag(char, String, usize, Color),
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -149,6 +157,9 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
+            // How bright it is changes on screen, without painting it again.
+            (Drawn::Line(a, _), Drawn::Line(b, _)) => a == b,
+            (Drawn::Tag(a, b, n, x), Drawn::Tag(d, e, m, y)) => (a, b, n, x) == (d, e, m, y),
             _ => false,
         }
     }
@@ -405,6 +416,22 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Line(t, _) => p.text(t, r, Ui::style(17.0, 600, Color::WHITE, Align::Left)),
+        Drawn::Tag(glyph, word, n, col) => {
+            if word.is_empty() {
+                p.icon(*glyph, r, 17.0, *col);
+                if *n > 0 {
+                    let t = if *n > 99 { "99".to_string() } else { n.to_string() };
+                    p.text(&t, rect(r.cx() + 8.0, r.y + 5.0, 18.0, 13.0), Ui::style(10.0, 600, *col, Align::Left));
+                }
+            } else {
+                let t = if *n > 0 { format!("{word} {n}") } else { word.clone() };
+                let mut row = r.center((p.measure(&t, 13.0, 600) + 25.0).min(r.w), r.h);
+                p.icon(*glyph, row.cut_left(17.0), 16.0, *col);
+                row.cut_left(7.0);
+                p.text(&t, row, Ui::style(13.0, 600, *col, Align::Left));
+            }
+        }
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

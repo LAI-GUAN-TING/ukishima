@@ -68,6 +68,8 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    /// One of the playlists.
+    Song(usize),
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -97,6 +99,10 @@ pub enum Tab {
     Stash,
     Todo,
     Notes,
+    Day,
+    Clock,
+    /// Nothing below the row of icons.
+    Shut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -109,6 +115,8 @@ pub enum Field {
     Town,
     Github,
     Calendar,
+    /// The address of a playlist or a song.
+    Song,
     /// A file or address with limits.
     Limits,
     Name,
@@ -220,6 +228,19 @@ pub enum Act {
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
+    /// Give files to LocalSend, which sends them to the phone.
+    Phone(Vec<String>),
+    /// Begin to play this page of YouTube Music, in the background.
+    Play(smooth_core::songs::Song),
+    SongDelete(usize),
+    /// Put the extension for Edge in place and show where.
+    EdgeSetup,
+    /// Stop the music in a while: longer with each press, then not at all.
+    Sleep,
+    /// The music button: put the small window away if it is in front, else show the playlists.
+    Songs,
+    /// YouTube Music: the window that is there, or a new one.
+    Music,
     Reveal(String),
     Copy(String),
     Town(Town),
@@ -227,7 +248,6 @@ pub enum Act {
     Autostart(bool),
     Claude(Claude),
     /// Ask for a new version now.
-    LookForUpdate,
     Update,
     ColorPicker,
     Quit,
@@ -335,6 +355,8 @@ pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
+    /// Power or a device came or went.
+    Event,
     Toast,
     Shot,
     Code,
@@ -343,6 +365,14 @@ pub enum Pill {
     /// When it starts, and its title.
     Next(i64, String),
     Idle,
+}
+
+/// Something about the computer itself that the pill tells for a moment.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Happening {
+    Power(os::power::Battery),
+    Low(u8),
+    Device(os::net::Bluetooth),
 }
 
 pub struct State {
@@ -373,6 +403,20 @@ pub struct State {
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
+    /// The cover, blurred and dark enough for white text.
+    pub backdrop: Option<Rc<Bitmap>>,
+    pub covers: crate::covers::Covers,
+    /// What was asked for and does not play yet: which, its name, and since when.
+    pub opening: Option<(String, String, Instant)>,
+    /// The window of YouTube Music that was put away while it could not be seen. Until it has been open once, Windows may
+    /// have nothing to show of it.
+    pub hushed: Option<isize>,
+    /// The extension in Edge can be reached.
+    pub edge: bool,
+    /// When the music is to stop by itself, and after how many minutes that was asked for.
+    pub sleep: Option<(Instant, u64)>,
+    /// The playlist that plays, if it was started from the panel.
+    pub from: Option<String>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
@@ -396,6 +440,9 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    /// Since when, and until when.
+    pub event: Option<(Happening, Instant, Instant)>,
+    pub focus_log: smooth_core::store::FocusLog,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -408,6 +455,8 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    /// The song that was asked for, and its lines once they are there; none when nobody knows them.
+    pub lyrics: (String, Option<Vec<smooth_core::lyrics::Line>>),
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -437,6 +486,10 @@ pub struct State {
 }
 
 impl State {
+    /// The words being sung, if the bar is to show them. Empty between the lines.
+    pub fn sung(&self) -> Option<&str> {
+        crate::views::home::lyrics(self).filter(|_| self.cfg.home.sung).map(|l| l.1)
+    }
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
@@ -463,6 +516,13 @@ impl State {
             track: None,
             players: vec![],
             cover: None,
+            backdrop: None,
+            covers: Default::default(),
+            opening: None,
+            hushed: None,
+            edge: false,
+            sleep: None,
+            from: None,
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
@@ -482,6 +542,8 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            event: None,
+            focus_log: Default::default(),
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -493,6 +555,7 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            lyrics: Default::default(),
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
@@ -597,6 +660,8 @@ impl State {
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
+        } else if self.event.as_ref().is_some_and(|e| e.2 > now) {
+            Pill::Event
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot

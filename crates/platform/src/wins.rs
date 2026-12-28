@@ -65,6 +65,42 @@ pub fn title(h: isize) -> String {
     String::from_utf16_lossy(&b[..n.max(0) as usize])
 }
 
+/// Show only this window in full size where it is, the others as glass, until `None`. `over`: ours, which stays above.
+/// The taskbar does it this way; the function has no name, only a number, and is not there for sure.
+pub fn peek(h: Option<isize>, over: isize) {
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+    type Peek = unsafe extern "system" fn(BOOL, HWND, HWND, u32, *const RECT) -> HRESULT;
+    static API: std::sync::OnceLock<Option<Peek>> = std::sync::OnceLock::new();
+    let f = API.get_or_init(|| unsafe {
+        let m = LoadLibraryExW(w!("dwmapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+        GetProcAddress(m, PCSTR(113 as _)).map(|p| std::mem::transmute::<unsafe extern "system" fn() -> isize, Peek>(p))
+    });
+    if let Some(f) = f {
+        // 3: asked for by a picture on the taskbar.
+        let _ = unsafe { f(h.is_some().into(), hwnd(h.unwrap_or(0)), hwnd(over), 3, std::ptr::null()) };
+    }
+}
+
+/// The titles of all windows that can be seen or are minimised.
+pub fn titles() -> Vec<String> {
+    unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        unsafe {
+            if IsWindowVisible(h).as_bool() {
+                let t = title(id(h));
+                if !t.is_empty() {
+                    (*(l.0 as *mut Vec<String>)).push(t);
+                }
+            }
+            true.into()
+        }
+    }
+    let mut v: Vec<String> = vec![];
+    unsafe {
+        let _ = EnumWindows(Some(add), LPARAM(&mut v as *mut _ as isize));
+    }
+    v
+}
+
 /// A transparent window that lets clicks through.
 fn click_through(ex: WINDOW_EX_STYLE) -> bool {
     ex.contains(WS_EX_TRANSPARENT | WS_EX_LAYERED)
@@ -325,6 +361,285 @@ pub fn minimize(h: isize) {
         }
     }
 }
+/// The same without waking the window behind it.
+pub fn put_away(h: isize) {
+    unsafe {
+        let _ = ShowWindowAsync(hwnd(h), SW_SHOWMINNOACTIVE);
+    }
+}
+/// All windows of browsers and what is made like them, also those that cannot be seen (yet).
+pub fn pages() -> Vec<isize> {
+    unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
+        true.into()
+    }
+    let mut all: Vec<HWND> = Vec::with_capacity(256);
+    unsafe {
+        let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
+    }
+    all.into_iter().filter(|h| class(*h) == "Chrome_WidgetWin_1").map(id).collect()
+}
+pub fn visible(h: isize) -> bool {
+    unsafe { IsWindowVisible(hwnd(h)).as_bool() }
+}
+/// It has a frame and belongs to a browser: not one of the menus and bubbles, which are windows as well.
+fn framed_page(h: isize) -> bool {
+    let style = unsafe { GetWindowLongW(hwnd(h), GWL_STYLE) } as u32;
+    style & WS_THICKFRAME.0 != 0 && ["msedge.exe", "chrome.exe", "brave.exe"].iter().any(|b| owner_of(hwnd(h)).exe.to_lowercase().ends_with(b))
+}
+/// Hide the next window of the browser before it is seen for the first time. `ours` tells from its title whether it is the
+/// one that was asked for; any other gets its looks back. `before`: so many that nobody wants any more come first.
+pub fn veil_next(known: Vec<isize>, before: usize, ours: fn(&str) -> bool) {
+    crate::util::thread("veil", move || {
+        let since = std::time::Instant::now();
+        let (mut seen, mut other): (Vec<isize>, Vec<isize>) = (vec![], known);
+        while since.elapsed() < Duration::from_secs(9) {
+            for h in pages() {
+                if other.contains(&h) || seen.contains(&h) {
+                    continue;
+                }
+                if framed_page(h) {
+                    veil(h, true);
+                    seen.push(h);
+                } else if visible(h) {
+                    other.push(h);
+                }
+            }
+            if seen.iter().filter(|h| !exists(**h) || visible(**h) && ours(&title(**h))).count() > before {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        for h in seen.into_iter().filter(|h| exists(*h) && !ours(&title(*h))) {
+            veil(h, false);
+        }
+    });
+}
+/// Where a window is on the screen.
+pub fn bounds(h: isize) -> Option<(i32, i32, i32, i32)> {
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(hwnd(h), &mut r) }.ok()?;
+    Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+}
+/// A picture of a part of the screen, right where it was taken. What opens behind it cannot be seen.
+pub struct Cover(HWND);
+impl Cover {
+    /// `ours`: windows of this program, which are not in the picture and stay in front of it.
+    pub fn new((x, y, w, t): (i32, i32, i32, i32), ours: &[isize]) -> Option<Cover> {
+        unsafe {
+            let left_out = |how| ours.iter().all(|h| SetWindowDisplayAffinity(hwnd(*h), how).is_ok());
+            if !left_out(WDA_EXCLUDEFROMCAPTURE) {
+                left_out(WDA_NONE);
+                return None;
+            }
+            // It counts from the next picture on.
+            let _ = (DwmFlush(), DwmFlush(), DwmFlush());
+            let screen = GetDC(None);
+            let memory = CreateCompatibleDC(Some(screen));
+            let picture = CreateCompatibleBitmap(screen, w, t);
+            let was = SelectObject(memory, picture.into());
+            let taken = BitBlt(memory, 0, 0, w, t, Some(screen), x, y, SRCCOPY).is_ok();
+            left_out(WDA_NONE);
+            let looks = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+            let made = if taken { CreateWindowExW(looks, w!("STATIC"), w!(""), WS_POPUP | WS_DISABLED, x, y, w, t, None, None, None, None).ok() } else { None };
+            if let Some(c) = made {
+                let (at, size, from) = (POINT { x, y }, SIZE { cx: w, cy: t }, POINT::default());
+                let _ = UpdateLayeredWindow(c, Some(screen), Some(&at), Some(&size), Some(memory), Some(&from), COLORREF(0), None, ULW_OPAQUE);
+                // Behind the last of ours.
+                let (mut last, mut next) = (None, GetTopWindow(None).ok());
+                while let Some(h) = next {
+                    if ours.contains(&id(h)) {
+                        last = Some(h);
+                    }
+                    next = GetWindow(h, GW_HWNDNEXT).ok();
+                }
+                let _ = SetWindowPos(c, last, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+            SelectObject(memory, was);
+            let _ = DeleteObject(picture.into());
+            let _ = DeleteDC(memory);
+            ReleaseDC(None, screen);
+            made.map(Cover)
+        }
+    }
+    /// Until a new window has come and `veil_next` has got hold of it.
+    pub fn until_veiled(self, known: &[isize], ours: fn(&str) -> bool) {
+        let since = std::time::Instant::now();
+        while since.elapsed() < Duration::from_secs(8) {
+            let veiled = |h: isize| unsafe { GetWindowLongW(hwnd(h), GWL_EXSTYLE) } as u32 & WS_EX_TRANSPARENT.0 != 0;
+            if pages().into_iter().any(|h| !known.contains(&h) && visible(h) && framed_page(h) && veiled(h) && ours(&title(h))) {
+                std::thread::sleep(Duration::from_millis(150));
+                break;
+            }
+            unsafe {
+                let mut m = MSG::default();
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+impl Drop for Cover {
+    fn drop(&mut self) {
+        let _ = unsafe { DestroyWindow(self.0) };
+    }
+}
+/// Whether another program may put itself in front. It goes back to normal by itself with the next click elsewhere.
+pub fn hold_front(on: bool) {
+    unsafe {
+        let _ = LockSetForegroundWindow(if on { LSFW_LOCK } else { LSFW_UNLOCK });
+    }
+}
+/// The corner of the desktop where a window is as good as gone: far right, at the bottom, with next to nothing of it left.
+/// Browsers want a little of every window to be on a screen, and open the next one where the last one was.
+fn corner() -> (i32, i32) {
+    unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL {
+        unsafe { (*(l.0 as *mut Vec<HMONITOR>)).push(m) };
+        true.into()
+    }
+    let mut all: Vec<HMONITOR> = vec![];
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&mut all as *mut _ as isize)) };
+    let far = all.into_iter().filter_map(|m| {
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        unsafe { GetMonitorInfoW(m, &mut i) }.as_bool().then_some((i.rcWork.right, i.rcWork.bottom, m))
+    });
+    let (right, bottom, m) = far.max_by_key(|m| (m.0, m.1)).unwrap_or_default();
+    let (mut x, mut y) = (96, 96);
+    let _ = unsafe { GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y) };
+    let left = 32 * x as i32 / 96;
+    (right - left, bottom - left)
+}
+/// It lies there.
+pub fn cornered(h: isize) -> bool {
+    let (mut r, (x, y)) = (RECT::default(), corner());
+    unsafe { GetWindowRect(hwnd(h), &mut r).is_ok() && !IsIconic(hwnd(h)).as_bool() && r.left > x - 90 && r.top > y - 90 }
+}
+/// Where it goes when it is opened from the taskbar. Not on the screen for that.
+fn settle(h: isize, (x, y, w, t): (i32, i32, i32, i32)) {
+    let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    unsafe {
+        if GetWindowPlacement(hwnd(h), &mut p).is_ok() {
+            p.showCmd = SW_SHOWMINNOACTIVE.0 as u32;
+            p.flags = Default::default();
+            p.rcNormalPosition = RECT { left: x, top: y, right: x + w, bottom: y + t };
+            let _ = SetWindowPlacement(hwnd(h), &p);
+        }
+    }
+}
+/// Send a window that nobody sees to the corner, so that the next one begins there.
+pub fn to_corner(h: isize) {
+    let (x, y) = corner();
+    unsafe {
+        if IsIconic(hwnd(h)).as_bool() {
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            let _ = GetWindowPlacement(hwnd(h), &mut p);
+            let r = p.rcNormalPosition;
+            settle(h, (x, y, r.right - r.left, r.bottom - r.top));
+        } else {
+            let _ = SetWindowPos(hwnd(h), None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        }
+    }
+}
+pub fn is_down(h: isize) -> bool {
+    unsafe { IsIconic(hwnd(h)).as_bool() }
+}
+/// The browser lets a page sleep that nobody has seen for a while. Bring its window up, unseen, so that it goes on with its
+/// work. Returns where the window opens when it is wanted.
+pub fn wake(h: isize) -> Option<(i32, i32, i32, i32)> {
+    let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    unsafe { GetWindowPlacement(hwnd(h), &mut p) }.ok()?;
+    let r = p.rcNormalPosition;
+    to_corner(h);
+    veil(h, true);
+    unsafe {
+        let _ = ShowWindowAsync(hwnd(h), SW_SHOWNOACTIVATE);
+    }
+    Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+}
+/// Before another window of the same app opens. The browser puts that where it last saw one of them, and takes note only of
+/// windows that are up. So this one has to be there for a moment, unseen.
+pub fn clear_the_way(h: isize) {
+    let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+    if !unsafe { IsIconic(hwnd(h)).as_bool() } {
+        put_away(h);
+        until_down(h);
+    }
+    to_corner(h);
+    veil(h, true);
+    unsafe {
+        let _ = ShowWindowAsync(hwnd(h), SW_SHOWNOACTIVATE);
+    }
+    wait(120);
+    to_corner(h);
+    wait(60);
+    put_away(h);
+    if until_down(h) {
+        veil(h, false);
+    }
+}
+/// The browser does as it is told when it finds the time. Whether the window is down in the end.
+fn until_down(h: isize) -> bool {
+    for _ in 0..100 {
+        if unsafe { IsIconic(hwnd(h)).as_bool() } {
+            // The picture on the screen is a little behind.
+            std::thread::sleep(Duration::from_millis(120));
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+/// The page plays: down with it, and from now on it is a window like any other that opens at `home`. Then `old` can go.
+pub fn hand_over(h: isize, home: (i32, i32, i32, i32), old: Option<isize>) {
+    put_away(h);
+    crate::util::thread("veil", move || {
+        // Not before it is down, or it would flash.
+        until_down(h);
+        std::thread::sleep(Duration::from_millis(300));
+        settle(h, home);
+        veil(h, false);
+        // Its icon is there now, and the old one can go.
+        std::thread::sleep(Duration::from_millis(400));
+        if let Some(h) = old {
+            close_unseen(h);
+        }
+    });
+}
+/// Close it without anyone seeing it go. If it stays, because it has a question, it can be seen again.
+pub fn close_unseen(h: isize) {
+    crate::util::thread("close", move || {
+        veil(h, true);
+        to_corner(h);
+        close(h);
+        std::thread::sleep(Duration::from_millis(2500));
+        if exists(h) {
+            put_away(h);
+            veil(h, false);
+        }
+    });
+}
+/// Make a window that is there, and works, invisible to the eye and the mouse.
+pub fn veil(h: isize, on: bool) {
+    unsafe {
+        let w = hwnd(h);
+        let extra = (WS_EX_LAYERED | WS_EX_TRANSPARENT).0 as isize;
+        let ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
+        if on {
+            SetWindowLongPtrW(w, GWL_EXSTYLE, ex | extra);
+            // With nothing at all to draw, the window manager would keep no picture of it for the preview.
+            let _ = SetLayeredWindowAttributes(w, COLORREF(0), 1, LWA_ALPHA);
+            // Behind another window the page would take itself for hidden, and wait.
+            if !IsIconic(w).as_bool() {
+                let _ = SetWindowPos(w, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+        } else if ex & extra == extra {
+            let _ = SetLayeredWindowAttributes(w, COLORREF(0), 255, LWA_ALPHA);
+            SetWindowLongPtrW(w, GWL_EXSTYLE, ex & !extra);
+        }
+    }
+}
 /// Win+Up and Win+Down, for a window that has the buttons for it.
 pub fn resize(h: isize, up: bool) {
     unsafe {
@@ -343,6 +658,16 @@ pub fn resize(h: isize, up: bool) {
 pub fn close(h: isize) {
     unsafe {
         let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
+    }
+}
+/// Put it there on the desktop, whatever size it had.
+pub fn place(h: isize, (x, y, w, t): (i32, i32, i32, i32)) {
+    unsafe {
+        let v = hwnd(h);
+        if IsZoomed(v).as_bool() || IsIconic(v).as_bool() {
+            let _ = ShowWindowAsync(v, SW_RESTORE);
+        }
+        let _ = SetWindowPos(v, None, x, y, w, t, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
 }
 pub fn hung(h: isize) -> bool {
@@ -424,6 +749,10 @@ pub fn fullscreen(h: isize) -> Option<isize> {
     }
 }
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
+/// Whether it fills the screen it is on, the way the button in its corner does it.
+pub fn maximised(h: isize) -> bool {
+    unsafe { IsZoomed(hwnd(h)).as_bool() }
+}
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
     unsafe {
         let w = hwnd(h);

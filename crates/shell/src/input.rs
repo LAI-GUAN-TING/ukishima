@@ -53,7 +53,7 @@ const WINDOW_DRAG: f32 = 14.0;
 const NOTCH: f32 = 92.0;
 
 impl App {
-    fn index(&self, win: isize) -> Option<usize> {
+    pub fn index(&self, win: isize) -> Option<usize> {
         self.screens.iter().position(|s| s.input == win)
     }
 
@@ -297,7 +297,9 @@ impl App {
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
-        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
+        } else if windows.is_some() && self.shown.panel.is_none() {
+            self.after(Tick::Tip, if calling { rest } else { 160 });
+        } else if windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
         }
     }
@@ -326,6 +328,10 @@ impl App {
         }
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
+        }
+        // What the button opens is open already, and the hint would only cover it.
+        if matches!(slot, Slot::Bar(i) if self.panel().is_some_and(|p| *p == What::Widget(i) || crate::overlay::panel_owner(p) == Some(i))) {
+            return;
         }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
             if self.soft {
@@ -527,6 +533,7 @@ impl App {
                 }
                 (self.st.sound.volume, self.st.sound.muted) = (v, false);
                 let _ = self.to.audio.send(audio::Cmd::Volume(v));
+                self.sound_settles();
                 self.dirty |= topic::SOUND;
             }
             Slide::App(exe) => {
@@ -534,6 +541,7 @@ impl App {
                     x.volume = v;
                 }
                 let _ = self.to.audio.send(audio::Cmd::Session(exe.clone(), v));
+                self.sound_settles();
                 self.dirty |= topic::SOUND;
             }
             Slide::Brightness(m) => {
@@ -607,8 +615,13 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
-        if bar {
+        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status | Island::Music)));
+        // The top of Home is about music, so there it is the volume too.
+        let music = self.st.cfg.home.media && self.screens[n].surface(slot).is_some_and(|s| s.what == What::Home && y - s.rect.y < crate::views::home::top(&self.st));
+        let songs = self.screens[n].surface(slot).is_some_and(|s| s.what == What::Widget(Island::Music));
+        // The islands move when the pill changes, and what was under the pointer is somewhere else. It is still about the volume.
+        let going = matches!(slot, Slot::Bar(_)) && self.st.volume_until.is_some_and(|t| t > Instant::now());
+        if bar || music || songs || going {
             // Fine wheels send many small steps.
             self.turned += delta;
             let steps = self.turned / 60;
@@ -633,7 +646,18 @@ impl App {
         if steps > 0 {
             self.st.sound.muted = false;
         }
-        self.volume_shown();
+        self.sound_settles();
+        if matches!(self.panel(), Some(What::Home | What::Widget(Island::Music) | What::Quick(_))) {
+            // There is a slider in sight already.
+            self.dirty |= topic::SOUND;
+        } else {
+            self.volume_shown();
+        }
+    }
+    /// What Windows reports about the sound is a moment behind the hand that moves it, so it has to wait for its turn.
+    fn sound_settles(&mut self) {
+        self.fade = None;
+        self.later(Tick::Settle, 300);
     }
     pub fn volume_shown(&mut self) {
         self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));

@@ -246,6 +246,13 @@ impl Stash {
         self.items.retain(|i| !i.passing());
         self.items.len() < n
     }
+    /// Safe build: like the list of Windows, this one is emptied when the PC restarts. Pinned things survive.
+    /// Returns image files nobody needs any more.
+    pub fn forget_before(&mut self, started: i64) -> Vec<String> {
+        let (keep, gone) = std::mem::take(&mut self.items).into_iter().partition(|i| i.pinned || i.at >= started);
+        self.items = keep;
+        images(&gone)
+    }
     /// Pinned things survive.
     pub fn clear(&mut self) -> Vec<String> {
         let (keep, gone) = std::mem::take(&mut self.items).into_iter().partition(|i| i.pinned);
@@ -279,6 +286,18 @@ fn images(v: &[StashItem]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_restart_empties_it() {
+        let mut s = Stash::default();
+        s.push(StashKind::Text("kept for good".into()), 10, None);
+        s.items[0].pinned = true;
+        s.push(StashKind::Text("from before".into()), 20, None);
+        s.push(StashKind::Image("C:\\a.png".into()), 30, None);
+        s.push(StashKind::Text("from today".into()), 100, None);
+        assert_eq!(s.forget_before(100), ["C:\\a.png"]);
+        let left: Vec<_> = s.items.iter().map(|i| i.at).collect();
+        assert_eq!(left, [100, 10]);
+    }
     #[test]
     fn one_flight_per_capture_not_one_per_clipboard_message() {
         let mut offers = ShotOffers::default();

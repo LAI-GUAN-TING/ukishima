@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Ukishima 換歌單",
+  "version": "1.0",
+  "description": "讓 Ukishima 在同一個 YouTube Music 視窗裡換歌單。只看得到 music.youtube.com，不連任何其他地方。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn0jxHsYEYCXrAq+icUPulrB65JBXDvgBbQ8pOM2fST4QqQfUkLdhmGZJ+TRwGCrYVZb+MMLywoIboz3aAp6tfI6fZ4lXoLQyhgVSOVYmpdDk+pjQ3zRB1ElKEzFdGak0/2tULW1QcwhoCETl0vAwR/ITc+AixFlYdfFrd4YpdCGFU6lNmfpZamz1VDnKVcTeGFXcFmo7QFM6WGiMSRwdgnzM1cx/NC5xU90kou3khEJEfK77I8Vhnm2zSSEdDmWz+WsEF/nwif1/4t4a8tY7IlxGUMjXsBSSFjeGGVvxVlCxfEKqCgQowqQLFeKK0y3La3lLQfwiVU/1ZoMRs+II1QIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "nativeMessaging",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://music.youtube.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "128": "icon.png"
+  }
+}

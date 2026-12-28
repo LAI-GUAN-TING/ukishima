@@ -1,5 +1,7 @@
 # How Smooth works
 
+> From Smooth 0.6.0, on which Ukishima is based. The updater described here was removed; [SAFE.md](../SAFE.md) says what else is different.
+
 This is the map: what the parts are, which rules hold them together, and the reasons that cannot be read from the code.
 
 ## Rules

@@ -560,7 +560,8 @@ impl Overlay {
         let list = self.wanted_pictures();
         let now = Instant::now();
         let there = self.pop.as_ref().map_or(Duration::ZERO, |s| s.glass.left(now));
-        let delay = if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover().max(there) };
+        // Most of the way is done long before the last bit of it, and nobody wants to wait for that.
+        let delay = if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover().max(there) * 2 / 5 };
         match plan_thumbs(&list, self.thumbs.shows(&list), self.thumbs_at, &self.thumbs_for, now, delay) {
             ThumbPlan::Clear => {
                 self.thumbs.clear();

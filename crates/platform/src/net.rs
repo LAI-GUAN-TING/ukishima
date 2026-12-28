@@ -284,7 +284,38 @@ fn profile_for(ssid: &str, password: &str, auth: DOT11_AUTH_ALGORITHM, cipher: D
     Some(format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security><authEncryption><authentication>{auth_name}</authentication><encryption>{enc_name}</encryption><useOneX>false</useOneX></authEncryption>{key}</security></MSM></WLANProfile>"))
 }
 
-fn paired() -> Vec<Bluetooth> {
+/// Reports whenever something connects by Bluetooth or leaves; what is there at the beginning comes first. Mice and the
+/// like, which fall asleep and wake up all day, are not among them.
+pub fn devices(post: Post<Vec<Bluetooth>>) {
+    crate::util::thread("bluetooth", move || {
+        let watch = || -> Result<()> {
+            let (tx, rx) = channel();
+            let w = DeviceInformation::CreateWatcherAqsFilter(&BluetoothDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected)?)?;
+            let (a, b) = (tx.clone(), tx);
+            w.Added(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+                let _ = a.send(());
+                Ok(())
+            }))?;
+            w.Removed(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+                let _ = b.send(());
+                Ok(())
+            }))?;
+            w.Start()?;
+            post(paired(false));
+            while rx.recv().is_ok() {
+                // The battery is known a moment later.
+                std::thread::sleep(Duration::from_millis(1500));
+                while rx.try_recv().is_ok() {}
+                post(paired(false));
+            }
+            Ok(())
+        };
+        let _ = watch();
+    });
+}
+
+/// `all`: also those of the energy saving kind.
+fn paired(all: bool) -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
     let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
@@ -299,7 +330,7 @@ fn paired() -> Vec<Bluetooth> {
             .collect())
     };
     let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default();
-    for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
+    for d in if all { ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() } else { vec![] } {
         match out.iter_mut().find(|o| o.name == d.name) {
             Some(o) => o.connected |= d.connected,
             None => out.push(d),
@@ -412,7 +443,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             }
             net.scanning = pending.is_some();
             if devices {
-                net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
+                net.devices = if net.bluetooth == Some(true) { paired(true) } else { vec![] };
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());
