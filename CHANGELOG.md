@@ -9,6 +9,8 @@
 - The last page of the welcome helps with weather, Google Calendar and the limits of Claude and Codex.
 - Looking for new versions is on for new installations. It can be turned off under Settings → About.
 - A long line of lyrics is no longer cut off.
+- Picking a playlist while Edge is open but YouTube Music is not: its window was closed again at once. It stays now.
+- A page that only mentions YouTube Music in its title is no longer taken for its window.
 - Where YouTube Music is installed as an app, no second window of the browser opens any more when it takes long. A page that is loaded but
   waits is told to play.
 - Gone: T3 Code, and search engines other than Google.

@@ -230,6 +230,8 @@ pub struct Home {
     pub sung: bool,
     /// A playlist has played once, so the hint about signing in has done its duty.
     pub played: bool,
+    /// YouTube Music is an app of its own here, as far as is known.
+    pub app: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -370,6 +372,7 @@ impl Default for Home {
             mixes: false,
             sung: true,
             played: false,
+            app: false,
         }
     }
 }

@@ -408,7 +408,7 @@ impl App {
             Act::Music => {
                 self.reveal();
                 let own = self.ytm.filter(|h| wins::exists(*h));
-                let there = self.st.wins.iter().find(|w| own.map_or_else(|| wins::title(w.hwnd).contains("YouTube Music"), |h| h == w.hwnd)).map(|w| (w.hwnd, w.minimized));
+                let there = self.st.wins.iter().find(|w| own.map_or_else(|| smooth_core::songs::is_page(&wins::title(w.hwnd)), |h| h == w.hwnd)).map(|w| (w.hwnd, w.minimized));
                 // Like the icon of an app: in front already, so put it away.
                 let front = there.is_some_and(|(h, away)| h == self.st.active && !away);
                 self.close(false);

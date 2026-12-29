@@ -179,6 +179,8 @@ struct Opening {
     plays: Option<Instant>,
     /// The window that played until now. It goes when the new one has taken over, so that nothing comes and goes in between.
     old: Option<isize>,
+    /// A window was asked for, and not only the extension.
+    opened: bool,
     /// The installed app was asked. A window of the browser would be another player, so none is opened in its place.
     app: bool,
     /// Since when its window has been there.
@@ -198,6 +200,7 @@ impl Opening {
             known: wins::pages(),
             since: Instant::now(),
             window: None,
+            opened: false,
             skip: 0,
             key: None,
             was: String::new(),
@@ -1170,7 +1173,8 @@ impl App {
                 wins::close_unseen(h);
             }
             // They come in the order in which they were asked for.
-            skip = o.skip + usize::from(o.window.is_none() && o.since.elapsed() < Duration::from_secs(6));
+            // Where only the extension was asked, none is coming: the next one is the one that is wanted.
+            skip = o.skip + usize::from(o.opened && o.window.is_none() && o.since.elapsed() < Duration::from_secs(6));
             old = o.old;
         }
         if play.is_none() {
@@ -1182,8 +1186,8 @@ impl App {
             wins::hold_front(true);
         }
         // As an app of its own it has a say of its own about what plays, apart from the rest of the browser.
-        // Right after the start the list of apps is still being read; its shortcut is there at once.
-        let installed = self.st.apps.iter().any(|a| a.name == "YouTube Music") || os::apps::shortcut("YouTube Music");
+        // Right after the start the list of apps is still being read. Then what was true the last time counts.
+        let installed = self.st.apps.iter().any(|a| a.name == "YouTube Music") || self.st.apps.is_empty() && (self.st.cfg.home.app || os::apps::shortcut("YouTube Music"));
         if !installed && play.is_some() && !self.st.cfg.home.played {
             self.say(
                 ours("Better as an app", "建議裝成應用程式", "建议装成应用"),
@@ -1199,7 +1203,7 @@ impl App {
         let hides = key.is_some();
         self.st.from = None;
         self.st.opening = play.map(|(key, name)| (key, name, Instant::now()));
-        self.song = Some(Opening { skip, key, was, old, app: installed, ..Opening::new() });
+        self.song = Some(Opening { skip, key, was, old, app: installed, opened: true, ..Opening::new() });
         if let Some(o) = self.song.as_ref().filter(|o| o.key.is_some()) {
             wins::veil_next(o.known.clone(), o.skip, is_ytm);
         }
@@ -1439,7 +1443,7 @@ impl App {
         // The one that was opened from here may be out of sight, and then it is not in the list of windows.
         let own = self.ytm.is_some_and(wins::exists);
         let player = own || ["music.youtube", "spotify", "applemusic", "zunemusic", "kkbox", "tidal", "foobar"].iter().any(|p| app.contains(p));
-        if !player && !st.wins.iter().any(|w| wins::title(w.hwnd).contains("YouTube Music")) {
+        if !player && !st.wins.iter().any(|w| smooth_core::songs::is_page(&wins::title(w.hwnd))) {
             return;
         }
         let key = format!("{}\n{}\n{}", t.title, t.artist, t.duration.round());
@@ -1608,8 +1612,12 @@ impl App {
                 }
                 st.apps = v;
                 let own = st.apps.iter().any(|a| a.name == "YouTube Music");
+                let known = st.cfg.home.app;
                 if media::INSTALLED.swap(own, Relaxed) != own {
                     let _ = self.to.media.send(media::Cmd::Sessions);
+                }
+                if known != own {
+                    self.set(|c| c.home.app = own);
                 }
                 self.mend_pins();
                 self.windows();
@@ -2945,7 +2953,7 @@ fn song_page() -> Option<isize> {
     wins::pages().into_iter().find(|h| wins::visible(*h) && is_ytm(&wins::title(*h)))
 }
 fn is_ytm(title: &str) -> bool {
-    title.contains("YouTube Music") || title.contains("music.youtube.com")
+    smooth_core::songs::is_page(title) && !smooth_core::songs::among_tabs(title)
 }
 
 /// Whether Ukishima should step aside for a game.

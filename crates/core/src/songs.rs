@@ -14,6 +14,19 @@ pub struct Song {
 /// YouTube Music as an app installed from Edge or Chrome: both work this out from its address.
 pub const APP: &str = "cinhimbnkkaeohfgghhklpknlkffjgod";
 
+/// Whether a window shows YouTube Music, by its title: `Song | YouTube Music`, `YouTube Music`, or its address while it loads.
+/// A page that only speaks of it, as the one of this program on GitHub does, is none.
+pub fn is_page(title: &str) -> bool {
+    let t = title.trim();
+    t.starts_with("YouTube Music") || t.starts_with("music.youtube.com") || t.contains("| YouTube Music") || t.contains("- YouTube Music")
+}
+/// The window of a whole browser, with tabs. Apps and windows without tabs do not carry its name.
+pub fn among_tabs(title: &str) -> bool {
+    // Edge puts an invisible character into its name.
+    let t: String = title.chars().filter(|c| *c != '\u{200b}').collect();
+    [" - Microsoft Edge", " - Google Chrome", " - Brave", " — Mozilla Firefox"].iter().any(|b| t.ends_with(b))
+}
+
 /// What is known about something that plays, to tell music from films.
 pub struct Sound<'a> {
     pub app: &'a str,
@@ -122,6 +135,17 @@ pub fn title(json: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn knows_its_windows() {
+        for t in ["YouTube Music", "Saturday. | YouTube Music", "YouTube Music - Saturday. | YouTube Music", "music.youtube.com/watch?v=1"] {
+            assert!(is_page(t) && !among_tabs(t), "{t}");
+        }
+        let tab = "Saturday. | YouTube Music 和另外 7 個頁面 - 個人 - Microsoft\u{200b} Edge";
+        assert!(is_page(tab) && among_tabs(tab));
+        for t in ["LAI-GUAN-TING/ukishima: 內建 YouTube Music 選歌面板 - 個人 - Microsoft\u{200b} Edge", "How to use YouTube Music", ""] {
+            assert!(!is_page(t), "{t}");
+        }
+    }
     #[test]
     fn films_are_not_music() {
         let s = |app, title, artist, album| Sound { app, title, artist, album };
