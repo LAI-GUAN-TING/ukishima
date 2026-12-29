@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn start_and_search_share_an_anchor() {
         let (ctx, mut st) = screen(1920.0, 1080.0);
-        st.cfg.bar.magnify = false;
+        (st.cfg.bar.magnify, st.cfg.bar.edge) = (false, Edge::Bottom);
         let button = rect(902.0, 1033.0, 36.0, 32.0);
         for size in [(640.0, 615.0), (800.0, 478.0)] {
             let r = popover(&st, ctx, button, size);
@@ -241,7 +241,8 @@ mod tests {
     }
     #[test]
     fn panels_and_menus_stay_on_the_screen() {
-        let (ctx, st) = screen(1366.0, 768.0);
+        let (ctx, mut st) = screen(1366.0, 768.0);
+        st.cfg.bar.edge = Edge::Bottom;
         for x in [0.0, 700.0, 1366.0] {
             let r = above(&st, ctx, rect(x, 720.0, 40.0, 40.0), (400.0, 600.0), 10.0);
             assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.y >= MARGIN && r.bottom() < 720.0);

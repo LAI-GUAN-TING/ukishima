@@ -1,5 +1,5 @@
 <h1 align="center">Ukishima 浮島</h1>
-<p align="center">Windows 11 的浮動工具列：取代工作列和開始功能表，把音樂、歌詞、計時器、待辦和行事曆收進中間的一顆膠囊。</p>
+<p align="center">Windows 11 的浮動工具列：可以取代工作列和開始功能表，把音樂、歌詞、計時器、待辦和行事曆收進中間的一顆膠囊。</p>
 <p align="center"><a href="#english">English</a></p>
 
 ![選歌面板、首頁、快速設定和天氣](docs/images/panels.jpg)
@@ -33,7 +33,8 @@
 
 1. 到 [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases) 下載 `Ukishima.zip`，解壓縮到一個固定的資料夾。
 2. 執行 `start.bat`。程式沒有簽章，Windows 第一次可能會警告。
-3. 想恢復原本的工作列，執行 `restore.bat`。
+3. 剛裝好時它浮在螢幕頂端，原本的工作列不變。要放到底部、取代工作列或接管 Win 鍵，到設定裡打開。
+4. 要關閉並恢復原本的工作列，執行 `restore.bat`。
 
 需要 x64 的 Windows 11。設定存在 `%LOCALAPPDATA%\Ukishima`。
 
