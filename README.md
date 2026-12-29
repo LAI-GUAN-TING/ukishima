@@ -4,11 +4,9 @@
 
 ![選歌面板、首頁、快速設定和天氣](docs/images/panels.jpg)
 
-這是 [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0 的修改版，把預設值收緊、把會連網的部分限制在一張固定清單上，再加上以 YouTube Music 為主的功能。**不是官方版本，與原作者無關。** 原作的設計和大部分程式碼都來自 Smooth，謝謝他們。
-
 > 早期作品，目前只在一台 Windows 11 電腦上使用過。先用 `ukishima.exe --try` 試，它不會動到原本的工作列。
 
-## 和 Smooth 不同的地方
+## 特色
 
 **安全**
 - 只能連到[固定的幾個網址](SAFE.md#能連的地方設定了才會連)，其他在連線前就擋下。沒有遙測，沒有自動更新。
@@ -55,9 +53,11 @@ cargo build --release -p smooth-shell      產生 target\release\ukishima.exe
 
 它只能存取 `music.youtube.com`，不蒐集任何資料，見[隱私權說明](docs/EXTENSION-PRIVACY.md)。
 
-## 授權
+## 來源與授權
 
-[GPL-3.0](LICENSE)，和原作相同。`motion`、`shapes`、`compose` 三個 crate 依原作另以 MIT 或 Apache 2.0 授權。天氣資料來自 [Open-Meteo](https://open-meteo.com)（CC BY 4.0）。
+以 [GPL-3.0](LICENSE) 授權。Ukishima 是 [Smooth](https://github.com/fursonek/smooth) 0.6.0 的修改版（2026-12-29 起），介面設計和大部分程式碼來自原作；不是官方版本，與原作者無關。改了什麼見 [SAFE.md](SAFE.md)。
+
+`motion`、`shapes`、`compose` 三個 crate 依原作另以 MIT 或 Apache 2.0 授權。天氣資料來自 [Open-Meteo](https://open-meteo.com)（CC BY 4.0）。
 
 與 Microsoft、Google、YouTube 無關。Windows 是 Microsoft 的商標，YouTube Music 是 Google 的商標。
 
@@ -65,8 +65,10 @@ cargo build --release -p smooth-shell      產生 target\release\ukishima.exe
 
 ## English
 
-Ukishima ("floating island") is a hardened, modified version of [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0, a taskbar and Start replacement for Windows 11 written in Rust. It is **not** an official version and not affiliated with the author of Smooth, whose design and code most of this is.
+Ukishima ("floating island") is a floating bar for Windows 11, written in Rust. It can take the place of the taskbar and the Start menu, and one pill in the middle holds music, synced lyrics, a timer, to-dos and the calendar.
 
-What is different: the network is limited to a fixed list of addresses, there is no updater, what is stored about you is encrypted with DPAPI, and everything that takes keys or reads notifications and the clipboard is off until you switch it on. On top of that there is a song panel for YouTube Music with synced lyrics and a sleep timer, and an optional Edge extension that changes playlists in the window that is already open. [SAFE.md](SAFE.md) (in Chinese) lists every change to security.
+The network is limited to a fixed list of addresses, there is no telemetry and no updater, what is stored about you is encrypted with DPAPI, and everything that takes keys or reads notifications and the clipboard is off until you switch it on. There is a song panel for YouTube Music with a sleep timer, and an optional Edge extension that changes playlists in the window that is already open.
 
-Many of the added texts are only in Traditional Chinese for now. Try it with `ukishima.exe --try`, which leaves your taskbar alone. Licensed under [GPL-3.0](LICENSE).
+Many of the added texts are only in Traditional Chinese for now. Try it with `ukishima.exe --try`, which leaves your taskbar alone.
+
+**Origin and licence.** Licensed under [GPL-3.0](LICENSE). Ukishima is a modified version (since 2026-12-29) of [Smooth](https://github.com/fursonek/smooth) 0.6.0, which the design and most of the code come from. It is not an official version and not affiliated with its author. [SAFE.md](SAFE.md) (in Chinese) lists what was changed.
