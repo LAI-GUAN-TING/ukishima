@@ -163,6 +163,8 @@ pub struct Run {
     pub trial: bool,
     /// Tests have no hands to pick a playlist with.
     pub play: Option<Song>,
+    /// Nor to stop it: after so many seconds, and then it rests for so long.
+    pub stop: Option<(u64, u64)>,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
@@ -1441,11 +1443,17 @@ impl App {
         }
     }
     fn rested(&mut self) {
-        let Some(r) = &self.rest else { return };
+        let Some(r) = &self.rest else {
+            if let Some((after @ 1.., _)) = &mut self.run.stop {
+                *after = 0;
+                self.stop_music();
+            }
+            return;
+        };
         if r.track.as_ref().is_some_and(|t| t.playing) && r.since.elapsed() < Duration::from_secs(5) {
             let _ = self.to.media.send(media::Cmd::Pause);
         }
-        let left = REST.saturating_sub(r.since.elapsed());
+        let left = self.run.stop.map_or(REST, |s| Duration::from_secs(s.1)).saturating_sub(r.since.elapsed());
         if !left.is_zero() {
             return self.after(Tick::Rest, left.as_millis() as u64 + 10);
         }
@@ -1920,6 +1928,9 @@ impl App {
                 self.refresh_search();
                 if let Some(s) = self.run.play.take() {
                     self.play_song(s);
+                    if let Some((after, _)) = self.run.stop {
+                        self.later(Tick::Rest, after * 1000);
+                    }
                 }
                 self.dirty |= topic::APPS | topic::SEARCH;
             }
