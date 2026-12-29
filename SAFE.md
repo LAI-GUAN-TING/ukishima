@@ -1,4 +1,4 @@
-# Ukishima（浮島）1.5：安全與改動
+# Ukishima（浮島）1.6：安全與改動
 
 以 [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0（commit f8599a8）修改，2026-12-29。授權同原作：GPL-3.0。與原作者無關，不是官方版本。
 
@@ -68,7 +68,7 @@
 
 - 要自己打開：設定 → 首頁 →「Edge 擴充功能」，再把 `ukishima-edge` 資料夾載入 Edge。沒有載入時照舊開新視窗。
 - 它只能存取 `music.youtube.com`。Ukishima 傳給它歌單或歌曲的編號，以及要不要隨機、循環；它回報有沒有開始播放，和目前是不是隨機、循環，沒有別的內容；它讀不到密碼，也不連任何其他地方。原始碼在 `crates/platform/src/edge/background.js`。
-- 兩邊用 Edge 官方的 native messaging 溝通：Edge 啟動另一份 `ukishima.exe`，再用只有你的 Windows 帳號能開的具名管道傳給正在執行的這份，兩端都確認對方是同一個程式。沒有開網路連接埠。
+- 兩邊用 Edge 官方的 native messaging 溝通：Edge 啟動另一份 `ukishima.exe`，再用只有你的 Windows 帳號能開的具名管道傳給正在執行的這份，兩端都確認對方是同一個程式。只認兩個擴充功能編號：`ukishima-edge` 資料夾的，和準備上架 Edge 商店的（`crates/platform/src/edge/ids.txt`），其他擴充功能連不上。沒有開網路連接埠。
 - 打開時會寫入 `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.ukishima.music`、`%LOCALAPPDATA%\Ukishima\edge-host.json` 和程式旁的 `ukishima-edge`。關掉或移除程式時刪除前兩項；擴充功能要自己在 Edge 移除。
 
 ## 其他

@@ -1,5 +1,10 @@
 # Changes
 
+## Ukishima 1.6 (2026-12-29)
+
+- Ready for the extension from the store of Edge: Ukishima knows it as well as the one from the folder. It is not in the store yet, and
+  whoever has loaded the one from the folder does not have to do anything.
+
 ## Ukishima 1.5 (2026-12-29)
 
 - Shuffle and repeat in the song panel and on the home panel. YouTube Music needs the extension in Edge for it, and Edge has to be started

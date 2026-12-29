@@ -22,7 +22,7 @@ use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::IO::*;
 
-/// The extension from the folder next to this program, and a line for the one in the store when there is one.
+/// The extension from the folder next to this program, and the one for the store of Edge.
 const IDS: &str = include_str!("ids.txt");
 const HOST: &str = "com.ukishima.music";
 const KEY: &str = r"Software\Microsoft\Edge\NativeMessagingHosts\com.ukishima.music";
@@ -274,6 +274,16 @@ fn message(r: &mut impl Read) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn who_may_talk() {
+        let all = origins();
+        assert_eq!(all.len(), 2, "the one from the folder and the one for the store");
+        assert!(all[0] != all[1]);
+        for o in all {
+            let id = o.strip_prefix("chrome-extension://").and_then(|o| o.strip_suffix('/')).unwrap();
+            assert!(id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b)), "{id}");
+        }
+    }
     #[test]
     fn what_the_extension_says() {
         assert_eq!(answer(r#"{"n":3,"is":"playing"}"#), Some(Said::Answer(3, Is::Playing)));
