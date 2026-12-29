@@ -674,7 +674,7 @@ pub fn close_unseen(h: isize) {
 }
 /// The last window that was meant to be seen again.
 static LIFTED: AtomicIsize = AtomicIsize::new(0);
-fn is_veiled(h: isize) -> bool {
+pub fn is_veiled(h: isize) -> bool {
     click_through(WINDOW_EX_STYLE(unsafe { GetWindowLongW(hwnd(h), GWL_EXSTYLE) } as u32))
 }
 /// Make a window that is there, and works, invisible to the eye and the mouse.

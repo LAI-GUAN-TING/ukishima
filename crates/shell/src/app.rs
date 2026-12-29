@@ -155,10 +155,12 @@ impl Services {
 }
 
 /// How it was started.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct Run {
     /// Beside the Windows taskbar: no keys taken, nothing hidden.
     pub trial: bool,
+    /// Tests have no hands to pick a playlist with.
+    pub play: Option<Song>,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
@@ -183,8 +185,6 @@ struct Opening {
     old: Option<isize>,
     /// A window was asked for, and not only the extension.
     opened: bool,
-    /// The installed app was asked. A window of the browser would be another player, so none is opened in its place.
-    app: bool,
     /// Since when its window has been there.
     seen: Option<Instant>,
     /// Since when it has been loaded and waits, and how often it has been told to play.
@@ -192,6 +192,8 @@ struct Opening {
     /// What it is to play, and whether the extension was asked to help.
     song: Option<Song>,
     helped: bool,
+    /// This is the second window for it; the first one did not play.
+    again: bool,
     /// The extension in Edge was asked for this one, with this number: the window that is there plays something else.
     ask: Option<(u32, Song, Instant)>,
     /// Picked while the window was still on its way.
@@ -213,11 +215,11 @@ impl Opening {
             was: String::new(),
             plays: None,
             old: None,
-            app: false,
             seen: None,
             waits: (None, 0),
             song: None,
             helped: false,
+            again: false,
             ask: None,
             next: None,
             home: None,
@@ -492,7 +494,7 @@ impl App {
             a.at(t, now);
         }
         a.arrived();
-        if !a.st.cfg.general.welcomed && !run.hands_off {
+        if !a.st.cfg.general.welcomed && !a.run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
         Ok(a)
@@ -1209,17 +1211,34 @@ impl App {
             let (key, name) = (s.key().to_string(), s.name.clone());
             return self.open_song(s.address(), Some((key, name)));
         }
-        let page = self.song.as_ref().and_then(|o| o.window).or_else(|| self.own_page());
-        self.reveal();
-        self.close(false);
+        // Somebody has that window open and can see what it wants. Any other is put aside for a new one, which nobody sees.
+        let open = self.song.as_ref().is_some_and(|o| o.window.is_none()) && self.own_page().is_some_and(|h| !wins::is_down(h));
+        if open {
+            return self.no_music();
+        }
+        let (key, name) = (s.key().to_string(), s.name.clone());
+        self.open_song(s.address(), Some((key, name)));
+    }
+    /// It did not work. Whoever picks a playlist wants music and no window, so its window goes down unseen, and only a few
+    /// words say so. Never show or activate it from here.
+    fn no_music(&mut self) {
+        self.st.opening = None;
         self.dirty |= topic::MEDIA;
-        if let Some(h) = page {
-            wins::activate(h);
-            self.looking = Some((h, Instant::now()));
+        if let Some(o) = self.song.take().filter(|o| o.key.is_some()) {
+            wins::hold_front(false);
+            match o.window {
+                Some(h) => {
+                    let home = o.home.filter(|r| !wins::in_corner(*r)).or_else(|| self.beside()).unwrap_or((100, 100, 440, 700));
+                    self.st.hushed = Some(h);
+                    wins::hand_over(h, home, o.old.filter(|h| wins::exists(*h)));
+                }
+                None if o.ask.is_none() => self.ytm = o.old,
+                None => {}
+            }
         }
         self.say(
-            ours("YouTube Music did not start by itself", "YouTube Music 沒有自己開始播放", "YouTube Music 没有自己开始播放"),
-            ours("Sign in or press play in its window", "請在它的視窗登入，或按一下播放", "请在它的窗口登录，或按一下播放"),
+            ours("The music did not start", "音樂沒有開始播放", "音乐没有开始播放"),
+            ours("Maybe you have to sign in: press the magnifier in the song panel", "可能要登入：按選歌面板的放大鏡查看", "可能要登录：按选歌面板的放大镜查看"),
         );
     }
     /// Whoever has heard a playlist from here needs no hint about signing in any more.
@@ -1240,6 +1259,7 @@ impl App {
         if let Some(o) = self.song.take().filter(|o| o.key.is_some()) {
             // Still on its way and out of sight: it goes as it came.
             if let Some(h) = o.window {
+                self.closing.push((h, Instant::now()));
                 wins::close_unseen(h);
             }
             // They come in the order in which they were asked for.
@@ -1274,7 +1294,7 @@ impl App {
         let hides = key.is_some();
         self.st.from = None;
         self.st.opening = play.map(|(key, name)| (key, name, Instant::now()));
-        self.song = Some(Opening { skip, key, was, old, song, app: installed, opened: true, ..Opening::new() });
+        self.song = Some(Opening { skip, key, was, old, song, opened: true, ..Opening::new() });
         if let Some(o) = self.song.as_ref().filter(|o| o.key.is_some()) {
             wins::veil_next(o.known.clone(), o.skip, is_ytm);
         }
@@ -1519,21 +1539,15 @@ impl App {
                     self.edge.play(self.asked, &s.video, &s.list);
                 }
             }
-            if o.plays.is_none() && o.window.is_some() && there > Duration::from_secs(18) {
-                // It wants something: to sign in, or a click. Then it has to be seen.
+            if o.plays.is_none() && o.window.is_some() && there > Duration::from_secs(16) {
+                let again = o.song.clone().filter(|_| !o.again);
+                let name = self.st.opening.as_ref().map_or(String::new(), |o| o.1.clone());
                 self.song = Some(o);
-                let h = self.song.as_ref().and_then(|o| o.window);
-                self.reveal();
-                self.close(false);
-                if let Some(h) = h {
-                    self.beside_bar(h);
-                    wins::activate(h);
-                    // As soon as it plays, nobody needs it any more.
-                    self.looking = Some((h, Instant::now()));
-                    self.say(
-                        ours("YouTube Music did not start by itself", "YouTube Music 沒有自己開始播放", "YouTube Music 没有自己开始播放"),
-                        ours("Answer what Edge asks, sign in, or press play", "請回答 Edge 的提示、登入，或按一下播放", "请回答 Edge 的提示、登录，或按一下播放"),
-                    );
+                let Some(s) = again else { return self.no_music() };
+                // Once more from the start, with a new window.
+                self.open_song(s.address(), Some((s.key().to_string(), name)));
+                if let Some(o) = &mut self.song {
+                    o.again = true;
                 }
                 return;
             }
@@ -1544,18 +1558,11 @@ impl App {
             self.song = Some(o);
             self.after(Tick::Song, next);
         } else {
-            let silent = o.app && hide && o.window.is_none() && o.plays.is_none();
             self.song = Some(o);
-            self.reveal();
-            if silent {
-                // The one that was open already may have taken it.
-                if let Some(h) = song_page() {
-                    wins::activate(h);
-                }
-                self.say(
-                    ours("YouTube Music did not answer", "YouTube Music 沒有回應", "YouTube Music 没有响应"),
-                    ours("Open it from Start once, then pick the playlist again", "請從開始功能表打開它一次，再選歌單", "请从开始菜单打开它一次，再选歌单"),
-                );
+            if hide {
+                self.no_music();
+            } else {
+                self.reveal();
             }
         }
     }
@@ -1817,6 +1824,9 @@ impl App {
                 self.mend_pins();
                 self.windows();
                 self.refresh_search();
+                if let Some(s) = self.run.play.take() {
+                    self.play_song(s);
+                }
                 self.dirty |= topic::APPS | topic::SEARCH;
             }
             Msg::AppsChanged => {
@@ -3168,10 +3178,7 @@ const YTM: &str = "YouTube Music";
 /// How long the music takes to fade away at bedtime.
 pub const FADE: Duration = Duration::from_secs(30);
 
-/// The window of YouTube Music that is there.
-fn song_page() -> Option<isize> {
-    song_pages().next()
-}
+/// The windows that YouTube Music has for itself.
 fn song_pages() -> impl Iterator<Item = isize> {
     wins::pages().into_iter().filter(|h| wins::visible(*h) && is_ytm(&wins::title(*h)))
 }

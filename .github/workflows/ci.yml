@@ -74,6 +74,12 @@ jobs:
           }
           $d
           "UKISHIMA_EDGE=$p" >> $env:GITHUB_ENV
+          # The program itself uses the ordinary profile.
+          & $e --no-first-run about:blank
+          foreach ($i in 1..30) {
+            Start-Sleep 2
+            if (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'YouTube Music.lnk') { 'installed'; break }
+          }
       # Changing playlists with the real Edge: no window may be seen, not even for a moment.
       - name: nothing flashes
         shell: powershell
@@ -82,6 +88,9 @@ jobs:
             cargo test --release --locked -p smooth-platform no_playlist_flashes -- --include-ignored --nocapture
             if ($LASTEXITCODE) { exit 1 }
           }
+      # The same with the whole program: even if nothing plays, no window comes up.
+      - name: no window for a playlist
+        run: cargo test --release --locked -p smooth-shell --test music -- --include-ignored --nocapture
       # How it looks, drawn from made-up data.
       - name: pictures
         shell: cmd

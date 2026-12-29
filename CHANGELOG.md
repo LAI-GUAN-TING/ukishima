@@ -9,6 +9,8 @@
 - An app of YouTube Music that was installed from Edge is found when another browser opens links.
 - Changing playlists very quickly, or shortly after the computer has started, no longer lets a window be seen for a moment.
 - Songs with "Edge" in their name no longer keep the window of YouTube Music asleep when a playlist is picked.
+- Picking a playlist never brings up the window of YouTube Music any more. If it does not start, it is tried again with a new page out
+  of sight, and if that does not help either, a short message says so.
 - A playlist that was loaded but stayed at 0:00 is told to play, more than once if need be. Before, that could even stop one that was
   just about to begin, and the window of YouTube Music came up.
 - Ready for the extension from the store of Edge: Ukishima knows it as well as the one from the folder. It is not in the store yet, and
