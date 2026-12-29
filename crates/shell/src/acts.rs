@@ -419,11 +419,11 @@ impl App {
             }
             Act::Music => {
                 self.reveal();
-                let own = self.ytm.filter(|h| wins::exists(*h));
+                let own = self.ytm.filter(|h| wins::exists(*h) && !self.closes(*h));
                 // Whoever has the app does not mean a tab of the browser.
                 let installed = self.installed();
                 let page = |h: isize| if installed { crate::app::is_ytm(&wins::title(h)) } else { smooth_core::songs::is_page(&wins::title(h)) };
-                let there = self.st.wins.iter().find(|w| own.map_or_else(|| page(w.hwnd), |h| h == w.hwnd)).map(|w| (w.hwnd, w.minimized));
+                let there = self.st.wins.iter().filter(|w| !self.closes(w.hwnd)).find(|w| own.map_or_else(|| page(w.hwnd), |h| h == w.hwnd)).map(|w| (w.hwnd, w.minimized));
                 // Like the icon of an app: in front already, so put it away.
                 let front = there.is_some_and(|(h, away)| h == self.st.active && !away);
                 self.close(false);

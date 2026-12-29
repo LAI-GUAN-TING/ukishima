@@ -187,8 +187,11 @@ struct Opening {
     app: bool,
     /// Since when its window has been there.
     seen: Option<Instant>,
-    /// It was loaded but waited, and has been told to play.
-    nudged: bool,
+    /// Since when it has been loaded and waits, and how often it has been told to play.
+    waits: (Option<Instant>, u32),
+    /// What it is to play, and whether the extension was asked to help.
+    song: Option<Song>,
+    helped: bool,
     /// The extension in Edge was asked for this one, with this number: the window that is there plays something else.
     ask: Option<(u32, Song, Instant)>,
     /// Picked while the window was still on its way.
@@ -212,7 +215,9 @@ impl Opening {
             old: None,
             app: false,
             seen: None,
-            nudged: false,
+            waits: (None, 0),
+            song: None,
+            helped: false,
             ask: None,
             next: None,
             home: None,
@@ -267,6 +272,8 @@ pub struct App {
     pub ytm: Option<isize>,
     /// It was brought up to look for a song, and since when.
     pub looking: Option<(isize, Instant)>,
+    /// Windows that were told to close, and when. They may still be there for a moment, but they are no use any more.
+    closing: Vec<(isize, Instant)>,
     /// The last song that was heard, and since when there has been none at all.
     sang: (Option<media::Track>, Option<Instant>),
     /// The buttons of the bar went on to another song.
@@ -420,6 +427,7 @@ impl App {
             passing: None,
             ytm,
             looking: None,
+            closing: vec![],
             sang: (None, None),
             skipped: None,
             ytm_at: std::fs::read_to_string(file("ytm-at")).ok().and_then(|s| serde_json::from_str(&s).ok()),
@@ -1207,6 +1215,7 @@ impl App {
         self.dirty |= topic::MEDIA;
         if let Some(h) = page {
             wins::activate(h);
+            self.looking = Some((h, Instant::now()));
         }
         self.say(
             ours("YouTube Music did not start by itself", "YouTube Music 沒有自己開始播放", "YouTube Music 没有自己开始播放"),
@@ -1223,7 +1232,7 @@ impl App {
     pub fn open_song(&mut self, url: String, play: Option<(String, String)>) {
         if play.is_some() && self.st.track.as_ref().is_some_and(|t| t.playing) {
             // Two at once are no music.
-            let _ = self.to.media.send(media::Cmd::Toggle);
+            let _ = self.to.media.send(media::Cmd::Pause);
         }
         // Only a window that was opened from here is ours to close.
         let mut old = self.ytm.take().filter(|h| wins::exists(*h));
@@ -1260,11 +1269,12 @@ impl App {
             );
         }
         let was = self.st.track.as_ref().map_or(String::new(), |t| t.title.clone());
+        let song = Song::parse(&url);
         let key = play.as_ref().map(|p| p.0.clone());
         let hides = key.is_some();
         self.st.from = None;
         self.st.opening = play.map(|(key, name)| (key, name, Instant::now()));
-        self.song = Some(Opening { skip, key, was, old, app: installed, opened: true, ..Opening::new() });
+        self.song = Some(Opening { skip, key, was, old, song, app: installed, opened: true, ..Opening::new() });
         if let Some(o) = self.song.as_ref().filter(|o| o.key.is_some()) {
             wins::veil_next(o.known.clone(), o.skip, is_ytm);
         }
@@ -1300,7 +1310,12 @@ impl App {
     }
     /// The window that YouTube Music has for itself. A tab of the browser is none.
     fn own_page(&self) -> Option<isize> {
-        self.ytm.filter(|h| wins::visible(*h) && is_ytm(&wins::title(*h))).or_else(song_page)
+        let goes = |h: isize| self.closes(h);
+        self.ytm.filter(|h| !goes(*h) && wins::visible(*h) && is_ytm(&wins::title(*h))).or_else(|| song_pages().find(|h| !goes(*h)))
+    }
+    /// It was told to close. If it is still there after a while, it has not done so, and counts again.
+    pub fn closes(&self, h: isize) -> bool {
+        self.closing.iter().any(|c| c.0 == h && c.1.elapsed() < Duration::from_secs(5))
     }
     /// Silence. YouTube Music is closed as well; without its icon on the bar nobody else would do that.
     pub fn stop_music(&mut self) {
@@ -1341,6 +1356,8 @@ impl App {
         if go.is_empty() {
             return;
         }
+        self.closing.retain(|c| wins::exists(c.0));
+        self.closing.extend(go.iter().map(|h| (*h, Instant::now())));
         (self.ytm, self.st.hushed, self.st.from) = (None, None, None);
         self.asked = self.asked.wrapping_add(1);
         self.edge.leave(self.asked);
@@ -1482,12 +1499,27 @@ impl App {
             }
             let there = o.seen.map_or(gone, |t| t.elapsed());
             // Edge may have put a question in front of the page. It is loaded, but waits.
-            let waits = self.st.track.as_ref().is_some_and(|t| !t.playing && !t.title.is_empty() && t.title != o.was);
-            if o.plays.is_none() && o.window.is_some() && waits && !o.nudged && there > Duration::from_secs(4) {
-                o.nudged = true;
-                let _ = self.to.media.send(media::Cmd::Toggle);
+            let waits = self.st.track.as_ref().is_some_and(|t| !t.playing && !t.title.is_empty() && (t.title != o.was || there > Duration::from_secs(5)));
+            if !waits {
+                o.waits.0 = None;
             }
-            if o.plays.is_none() && o.window.is_some() && there > Duration::from_secs(14) {
+            if o.plays.is_none() && o.window.is_some() && waits && there > Duration::from_secs(3) {
+                // It says so for a moment before it begins by itself as well. Being told to play twice does no harm.
+                let since = o.waits.0.get_or_insert_with(Instant::now);
+                if since.elapsed() > Duration::from_millis(1200) {
+                    o.waits = (Some(Instant::now()), o.waits.1 + 1);
+                    let _ = self.to.media.send(media::Cmd::Play);
+                }
+            }
+            // Windows does not know of any player yet, or that one does not listen: from inside the page there is more to do.
+            if o.plays.is_none() && o.window.is_some() && !o.helped && there > Duration::from_secs(7) {
+                o.helped = true;
+                if let Some(s) = &o.song {
+                    self.asked = self.asked.wrapping_add(1);
+                    self.edge.play(self.asked, &s.video, &s.list);
+                }
+            }
+            if o.plays.is_none() && o.window.is_some() && there > Duration::from_secs(18) {
                 // It wants something: to sign in, or a click. Then it has to be seen.
                 self.song = Some(o);
                 let h = self.song.as_ref().and_then(|o| o.window);
@@ -1496,6 +1528,8 @@ impl App {
                 if let Some(h) = h {
                     self.beside_bar(h);
                     wins::activate(h);
+                    // As soon as it plays, nobody needs it any more.
+                    self.looking = Some((h, Instant::now()));
                     self.say(
                         ours("YouTube Music did not start by itself", "YouTube Music 沒有自己開始播放", "YouTube Music 没有自己开始播放"),
                         ours("Answer what Edge asks, sign in, or press play", "請回答 Edge 的提示、登入，或按一下播放", "请回答 Edge 的提示、登录，或按一下播放"),
@@ -1534,7 +1568,7 @@ impl App {
         if self.sang.1.take().is_some_and(|s| s.elapsed() > Duration::from_secs(5)) {
             self.sang.0 = None;
         }
-        let was = self.sang.0.as_ref().map(|t| (t.title.as_str(), t.playing, (t.duration > 0.0).then(|| t.duration - t.now())));
+        let was = self.sang.0.as_ref().map(|t| (t.title.as_str(), t.playing, (t.duration > 1.0).then(|| t.duration - t.now())));
         let found = smooth_core::songs::picked(was, (&t.title, t.playing));
         // While the next one is still loading, the last one counts.
         if t.playing || self.sang.0.as_ref().is_some_and(|s| s.title == t.title) {
@@ -2420,7 +2454,7 @@ impl App {
                 }
                 self.st.sleep = None;
                 if self.st.track.as_ref().is_some_and(|t| t.playing) {
-                    let _ = self.to.media.send(media::Cmd::Toggle);
+                    let _ = self.to.media.send(media::Cmd::Pause);
                 }
                 self.dirty |= topic::MEDIA;
             }
@@ -2436,7 +2470,7 @@ impl App {
             return self.after(Tick::Fade, 200);
         }
         if self.st.sleep.take().is_some() && playing {
-            let _ = self.to.media.send(media::Cmd::Toggle);
+            let _ = self.to.media.send(media::Cmd::Pause);
             // Not louder again before it is silent.
             self.dirty |= topic::MEDIA;
             return self.after(Tick::Fade, 1500);
@@ -3136,7 +3170,10 @@ pub const FADE: Duration = Duration::from_secs(30);
 
 /// The window of YouTube Music that is there.
 fn song_page() -> Option<isize> {
-    wins::pages().into_iter().find(|h| wins::visible(*h) && is_ytm(&wins::title(*h)))
+    song_pages().next()
+}
+fn song_pages() -> impl Iterator<Item = isize> {
+    wins::pages().into_iter().filter(|h| wins::visible(*h) && is_ytm(&wins::title(*h)))
 }
 pub fn is_ytm(title: &str) -> bool {
     smooth_core::songs::is_page(title) && !smooth_core::songs::among_tabs(title)

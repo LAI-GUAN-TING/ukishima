@@ -66,8 +66,9 @@ pub enum Cmd {
     /// Title or cover changed.
     Song,
     Toggle,
-    /// Silent, whatever it was before.
+    /// Silent, or not, whatever it was before.
     Pause,
+    Play,
     Next,
     Prev,
     Seek(f64),
@@ -349,6 +350,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 let _ = match cmd {
                     Cmd::Toggle => s.TryTogglePlayPauseAsync().map(|_| ()),
                     Cmd::Pause => s.TryPauseAsync().map(|_| ()),
+                    Cmd::Play => s.TryPlayAsync().map(|_| ()),
                     Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
                     Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
                     Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),

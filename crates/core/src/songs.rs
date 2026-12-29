@@ -131,13 +131,14 @@ pub fn browser_of(id: &str, target: &str) -> Option<&'static str> {
     }
 }
 /// Whether somebody has picked another song in the page, rather than the last one having come to its end. `was`: its title,
-/// whether it was playing, and how many seconds of it were left, if that is known.
+/// whether it was playing, and how many seconds of it were left, if that is known. If not, it was picked: people look at the
+/// page for a moment only, and songs rarely end just then.
 pub fn picked(was: Option<(&str, bool, Option<f64>)>, now: (&str, bool)) -> bool {
     let (title, plays) = now;
     if title.is_empty() || !plays {
         return false;
     }
-    was.is_none_or(|(old, played, left)| old != title && left.map_or(!played, |s| s > 4.0))
+    was.is_none_or(|(old, played, left)| old != title && left.is_none_or(|s| !played && s > 1.0 || s > 4.0))
 }
 /// More than this do not fit in the panel.
 pub const MOST: usize = 15;
@@ -274,8 +275,7 @@ mod tests {
         // It may say that it has stopped before the next one begins.
         assert!(!picked(Some(("a", false, Some(0.5))), ("b", true)));
         assert!(picked(Some(("a", false, None)), ("b", true)));
-        // Nobody knows.
-        assert!(!picked(Some(("a", true, None)), ("b", true)));
+        assert!(picked(Some(("a", true, None)), ("b", true)));
         // The same goes on.
         assert!(!picked(Some(("a", false, Some(9.0))), ("a", true)));
         assert!(!picked(None, ("a", false)));

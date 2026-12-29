@@ -112,11 +112,19 @@ async function play(video, list, wanted, say) {
 
 async function plays(id, video, list, before, wanted, ms) {
   const since = Date.now();
+  let told = since;
   while (Date.now() - since < ms) {
     await sleep(150);
     if (!wanted()) return false;
     const s = await run(id, look, []).catch(() => null);
-    if (!s || !s.on) continue;
+    if (!s || !s.on) {
+      // It is there, but waits: press play.
+      if (s && s.id && Date.now() - told > 1500) {
+        told = Date.now();
+        if (video ? s.id === video : s.list === list || s.id !== before.id) await run(id, start, []).catch(() => null);
+      }
+      continue;
+    }
     const other = s.id !== before.id;
     const again = s.at < before.at || s.at < (Date.now() - since) / 1000 + 1;
     if (video ? s.id === video && (other || again) : (s.list === list || other) && (other || again)) return true;
@@ -143,6 +151,10 @@ function look() {
   const v = document.querySelector("video");
   if (!player || !player.getVideoData || !v) return null;
   return { id: player.getVideoData()?.video_id || "", list: player.getPlaylistId?.() || "", at: v.currentTime, on: !v.paused && v.readyState > 2 };
+}
+
+function start() {
+  document.getElementById("movie_player")?.playVideo?.();
 }
 
 function quiet() {
