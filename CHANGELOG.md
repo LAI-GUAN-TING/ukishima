@@ -9,7 +9,8 @@
 - The last page of the welcome helps with weather, Google Calendar and the limits of Claude and Codex.
 - Looking for new versions is on for new installations. It can be turned off under Settings → About.
 - A long line of lyrics is no longer cut off.
-- Picking a playlist right after the start opens the app of YouTube Music, and not a window of the browser.
+- Where YouTube Music is installed as an app, no second window of the browser opens any more when it takes long. A page that is loaded but
+  waits is told to play.
 - Gone: T3 Code, and search engines other than Google.
 - New installations are dark, hide the bar only while a window is maximised, and have a button for the desktop. Existing settings stay.
 - From 1.2 or older, put the new files in place by hand once more.

@@ -179,8 +179,12 @@ struct Opening {
     plays: Option<Instant>,
     /// The window that played until now. It goes when the new one has taken over, so that nothing comes and goes in between.
     old: Option<isize>,
-    /// The installed app was asked; if it does not answer, this page goes to the browser.
-    instead: Option<String>,
+    /// The installed app was asked. A window of the browser would be another player, so none is opened in its place.
+    app: bool,
+    /// Since when its window has been there.
+    seen: Option<Instant>,
+    /// It was loaded but waited, and has been told to play.
+    nudged: bool,
     /// The extension in Edge was asked for this one, with this number: the window that is there plays something else.
     ask: Option<(u32, Song, Instant)>,
     /// Picked while the window was still on its way.
@@ -190,7 +194,22 @@ struct Opening {
 }
 impl Opening {
     fn new() -> Opening {
-        Opening { known: wins::pages(), since: Instant::now(), window: None, skip: 0, key: None, was: String::new(), plays: None, old: None, instead: None, ask: None, next: None, home: None }
+        Opening {
+            known: wins::pages(),
+            since: Instant::now(),
+            window: None,
+            skip: 0,
+            key: None,
+            was: String::new(),
+            plays: None,
+            old: None,
+            app: false,
+            seen: None,
+            nudged: false,
+            ask: None,
+            next: None,
+            home: None,
+        }
     }
 }
 
@@ -1165,12 +1184,22 @@ impl App {
         // As an app of its own it has a say of its own about what plays, apart from the rest of the browser.
         // Right after the start the list of apps is still being read; its shortcut is there at once.
         let installed = self.st.apps.iter().any(|a| a.name == "YouTube Music") || os::apps::shortcut("YouTube Music");
+        if !installed && play.is_some() && !self.st.cfg.home.played {
+            self.say(
+                ours("Better as an app", "建議裝成應用程式", "建议装成应用"),
+                ours(
+                    "In Edge, on music.youtube.com: ⋯ → More tools → Apps → Install this site",
+                    "在 Edge 打開 music.youtube.com：⋯ → 更多工具 → 應用程式 → 安裝",
+                    "在 Edge 打开 music.youtube.com：⋯ → 更多工具 → 应用 → 安装",
+                ),
+            );
+        }
         let was = self.st.track.as_ref().map_or(String::new(), |t| t.title.clone());
         let key = play.as_ref().map(|p| p.0.clone());
         let hides = key.is_some();
         self.st.from = None;
         self.st.opening = play.map(|(key, name)| (key, name, Instant::now()));
-        self.song = Some(Opening { skip, key, was, old, instead: installed.then(|| url.clone()), ..Opening::new() });
+        self.song = Some(Opening { skip, key, was, old, app: installed, ..Opening::new() });
         if let Some(o) = self.song.as_ref().filter(|o| o.key.is_some()) {
             wins::veil_next(o.known.clone(), o.skip, is_ytm);
         }
@@ -1256,7 +1285,7 @@ impl App {
                 wins::veil(h, false);
                 self.ytm = None;
                 o.known.push(h);
-                o.window = None;
+                (o.window, o.seen) = (None, None);
             }
         }
         if o.window.is_none() {
@@ -1268,6 +1297,7 @@ impl App {
             } else if let Some(h) = new {
                 self.ytm = Some(h);
                 o.window = Some(h);
+                o.seen = Some(Instant::now());
                 let _ = std::fs::write(file("ytm"), h.to_string());
                 if !hide {
                     self.beside_bar(h);
@@ -1314,7 +1344,14 @@ impl App {
                 }
                 return;
             }
-            if o.plays.is_none() && gone > Duration::from_secs(16) {
+            let there = o.seen.map_or(gone, |t| t.elapsed());
+            // Edge may have put a question in front of the page. It is loaded, but waits.
+            let waits = self.st.track.as_ref().is_some_and(|t| !t.playing && !t.title.is_empty() && t.title != o.was);
+            if o.plays.is_none() && o.window.is_some() && waits && !o.nudged && there > Duration::from_secs(4) {
+                o.nudged = true;
+                let _ = self.to.media.send(media::Cmd::Toggle);
+            }
+            if o.plays.is_none() && o.window.is_some() && there > Duration::from_secs(14) {
                 // It wants something: to sign in, or a click. Then it has to be seen.
                 self.song = Some(o);
                 let h = self.song.as_ref().and_then(|o| o.window);
@@ -1325,27 +1362,31 @@ impl App {
                     wins::activate(h);
                     self.say(
                         ours("YouTube Music did not start by itself", "YouTube Music 沒有自己開始播放", "YouTube Music 没有自己开始播放"),
-                        ours("Sign in or press play in its window", "請在它的視窗登入，或按一下播放", "请在它的窗口登录，或按一下播放"),
+                        ours("Answer what Edge asks, sign in, or press play", "請回答 Edge 的提示、登入，或按一下播放", "请回答 Edge 的提示、登录，或按一下播放"),
                     );
                 }
                 return;
             }
         }
-        // Shortly after the computer has started, Edge takes its time.
-        if o.window.is_none() && o.plays.is_none() && gone > Duration::from_secs(15) {
-            if let Some(url) = o.instead.take() {
-                util::thread("open", move || {
-                    util::open_page(&url);
-                });
-            }
-        }
-        if gone < Duration::from_secs(30) {
+        // Shortly after the computer has started, Edge takes its time. With a window it has been long enough above.
+        if gone < Duration::from_secs(if o.window.is_some() { 60 } else { 30 }) {
             let next = if o.window.is_none() { 15 } else { 80 };
             self.song = Some(o);
             self.after(Tick::Song, next);
         } else {
+            let silent = o.app && hide && o.window.is_none() && o.plays.is_none();
             self.song = Some(o);
             self.reveal();
+            if silent {
+                // The one that was open already may have taken it.
+                if let Some(h) = song_page() {
+                    wins::activate(h);
+                }
+                self.say(
+                    ours("YouTube Music did not answer", "YouTube Music 沒有回應", "YouTube Music 没有响应"),
+                    ours("Open it from Start once, then pick the playlist again", "請從開始功能表打開它一次，再選歌單", "请从开始菜单打开它一次，再选歌单"),
+                );
+            }
         }
     }
     /// Keep in mind where the browser opens the next window of YouTube Music.
