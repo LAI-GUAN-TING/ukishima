@@ -249,6 +249,8 @@ pub enum Act {
     Set(Change),
     Autostart(bool),
     Claude(Claude),
+    /// Fetch the new version and put it in place.
+    Update,
     ColorPicker,
     Quit,
     RestartExplorer,
@@ -317,12 +319,18 @@ pub enum Stage {
     #[default]
     Rest,
     Looking,
+    Fetching(f32),
+    /// In place; this copy is about to end.
+    Ready,
     Failed(String),
 }
 impl Update {
     /// A version newer than this one.
     pub fn newer(&self) -> Option<&Release> {
         self.release.as_ref().filter(|r| r.version > Version::own())
+    }
+    pub fn busy(&self) -> bool {
+        matches!(self.stage, Stage::Fetching(_) | Stage::Ready)
     }
 }
 

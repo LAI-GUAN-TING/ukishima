@@ -1,5 +1,6 @@
-//! Fetching documents. Safe build: only from the places in `smooth_core::allow`, never following a redirect to another,
-//! and without cookies or signing in.
+//! Fetching documents. Safe build: only from the places in `smooth_core::allow`, never following a redirect to another
+//! (but for the files of a release, which GitHub keeps elsewhere), and without cookies or signing in.
+use smooth_core::allow::{may_ask, may_follow};
 use std::ffi::c_void;
 use windows::core::*;
 use windows::Win32::Foundation::{E_ACCESSDENIED, E_INVALIDARG};
@@ -28,12 +29,31 @@ const LIMIT: usize = 8 << 20;
 pub fn get(url: &str) -> Result<String> {
     fetch(url, LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
+/// A file of a release. Not more than about `limit` bytes. `so_far` hears how many there are.
+pub fn file(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    match ask(url, limit, may_ask, &mut so_far)? {
+        Got::All(b) => Ok(b),
+        Got::Elsewhere(next) => match ask(&next, limit, may_follow, &mut so_far)? {
+            Got::All(b) => Ok(b),
+            Got::Elsewhere(_) => Err(E_ACCESSDENIED.into()),
+        },
+    }
+}
+enum Got {
+    All(Vec<u8>),
+    Elsewhere(String),
+}
 fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }
 
-/// Not more than about `limit` bytes. `so_far` hears how many there are.
 fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    match ask(url, limit, may_ask, &mut so_far)? {
+        Got::All(b) => Ok(b),
+        Got::Elsewhere(_) => Err(Error::new(status(302), "HTTP 302")),
+    }
+}
+fn ask(url: &str, limit: usize, allowed: fn(&str, u16, &str) -> bool, so_far: &mut dyn FnMut(usize)) -> Result<Got> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         // A length of 0 tells WinHTTP to look for a terminating NUL, which wide does not have.
@@ -50,7 +70,7 @@ fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u
         // SAFETY: the host pointer lies inside wide, which outlives this block.
         let after = u.lpszHostName.0.offset_from(wide.as_ptr()) as usize + u.dwHostNameLength as usize;
         let path = HSTRING::from_wide(&request_path(&wide[after..]));
-        if !smooth_core::allow::may_ask(&host.to_string(), u.nPort, &path.to_string()) {
+        if !allowed(&host.to_string(), u.nPort, &path.to_string()) {
             return Err(E_ACCESSDENIED.into());
         }
         let agent = HSTRING::from(concat!("Ukishima/", env!("CARGO_PKG_VERSION")));
@@ -65,6 +85,12 @@ fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
+        if code == 302 {
+            let mut b = [0u16; 4096];
+            let mut n = size_of_val(&b) as u32;
+            WinHttpQueryHeaders(r.0, WINHTTP_QUERY_LOCATION, None, Some(b.as_mut_ptr() as _), &mut n, std::ptr::null_mut())?;
+            return Ok(Got::Elsewhere(String::from_utf16_lossy(&b[..n as usize / 2])));
+        }
         if code != 200 {
             return Err(Error::new(status(code), format!("HTTP {code}")));
         }
@@ -79,7 +105,7 @@ fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u
             out.extend_from_slice(&b[..n as usize]);
             so_far(out.len());
         }
-        Ok(out)
+        Ok(Got::All(out))
     }
 }
 
@@ -111,6 +137,12 @@ mod tests {
     fn live() {
         println!("{:?}", get("https://api.open-meteo.com/v1/forecast?latitude=52.00&longitude=21.00&current=temperature_2m"));
     }
+    /// The way to a file of a release, which leads over another server. The file is not there, or it is.
+    #[test]
+    #[ignore]
+    fn live_file() {
+        println!("{:?}", file("https://github.com/LAI-GUAN-TING/ukishima/releases/download/v1.3/ukishima.sig", 4096, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned()));
+    }
     #[test]
     fn refused_before_a_connection() {
         for u in [
@@ -123,6 +155,7 @@ mod tests {
             assert_eq!(get(u).unwrap_err().code(), E_ACCESSDENIED, "{u}");
         }
         assert!(get("http://github.com/users/a/contributions").is_err());
+        assert_eq!(file("https://objects.githubusercontent.com/github-production-release-asset/1", 10, |_| {}).unwrap_err().code(), E_ACCESSDENIED);
     }
     #[test]
     fn a_missing_path_is_the_root() {

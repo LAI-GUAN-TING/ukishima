@@ -130,10 +130,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "code" => What::Code,
-        "update" | "updated" | "stuck" => {
+        "update" | "updating" | "updated" | "stuck" => {
             st.update = new_version(name != "updated");
+            if name == "updating" {
+                st.update.stage = Stage::Fetching(0.46);
+            }
             if name == "stuck" {
-                st.update = Update { stage: Stage::Failed(tr("GitHub does not answer").into()), ..Default::default() };
+                st.update.stage = Stage::Failed(tr("What arrived is not what was published").into());
             }
             What::Update
         }
@@ -445,7 +448,7 @@ fn new_version(newer: bool) -> Update {
         item("Notifications show the picture of whoever wrote."),
     ];
     let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
-    let release = Release { version, notes };
+    let release = Release { version, notes, size: Some(1) };
     Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
 }
 

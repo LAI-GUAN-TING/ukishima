@@ -858,11 +858,12 @@ impl App {
                 self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
-                if self.st.cfg.general.news {
+                if self.st.cfg.general.news && !self.st.update.busy() {
                     crate::update::look(&self.link);
                     self.after(Tick::Update, LOOK);
                 }
             }
+            Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
@@ -1698,6 +1699,24 @@ impl App {
                 self.limits();
             }
             Msg::Release(a) => self.newest(a),
+            Msg::Fetched(v) => {
+                if st.update.busy() {
+                    st.update.stage = Stage::Fetching(v);
+                    self.dirty |= topic::UPDATE;
+                }
+            }
+            Msg::Updated(Ok(())) => {
+                st.update.stage = Stage::Ready;
+                self.dirty |= topic::UPDATE;
+                self.quit();
+            }
+            Msg::Updated(Err(e)) => {
+                if self.panel() != Some(&What::Update) {
+                    self.say(tr("That did not work"), &e);
+                }
+                self.st.update.stage = Stage::Failed(e);
+                self.dirty |= topic::UPDATE;
+            }
             Msg::Agents(now) => {
                 if now != st.agents {
                     self.agents(now);
@@ -2685,13 +2704,18 @@ impl App {
             }
         }
         let own = Version::own().to_string();
-        if self.memory.ran != own {
-            self.memory.ran = own;
+        let failed = std::mem::take(&mut self.memory.failed);
+        if self.memory.ran != own || !failed.is_empty() {
+            self.memory.ran = own.clone();
             crate::install::refresh();
             let _ = store::save(&crate::update::memory_file(), &self.memory);
         }
+        if let Some(v) = Version::parse(&failed) {
+            self.say_update(&tr("Ukishima {} did not start").replace("{}", &v.to_string()), &tr("So this is {} again").replace("{}", &own));
+        }
         // There is no hurry, and maybe no network yet.
         self.after(Tick::Update, 40_000);
+        // By then the old copy has seen that this one is well.
         self.after(Tick::Clean, 40_000);
     }
     /// A word about a version; a click on it shows more.
@@ -2703,7 +2727,7 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if self.st.update.stage != Stage::Looking {
+        if self.st.update.stage != Stage::Looking && !self.st.update.busy() {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
             crate::update::look(&self.link);
@@ -2711,6 +2735,9 @@ impl App {
     }
     fn newest(&mut self, a: Answer) {
         let u = &mut self.st.update;
+        if u.busy() {
+            return;
+        }
         let asked = u.stage == Stage::Looking;
         u.stage = Stage::Rest;
         match a {

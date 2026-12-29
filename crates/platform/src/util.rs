@@ -315,6 +315,27 @@ pub fn process_path(pid: u32) -> Option<String> {
     }
 }
 /// SHA-256 in small hexadecimal letters; empty if Windows cannot say.
+/// Whether whoever has the other half of this key (P-256: X and Y) has signed this text. The signature is R and S.
+pub fn signed_by(key: &[u8], text: &[u8], signature: &[u8]) -> bool {
+    use windows::Win32::Security::Cryptography::*;
+    if key.len() != 64 || signature.len() != 64 {
+        return false;
+    }
+    let mut sum = [0u8; 32];
+    let blob = [&BCRYPT_ECDSA_PUBLIC_P256_MAGIC.to_le_bytes()[..], &32u32.to_le_bytes(), key].concat();
+    unsafe {
+        if BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, text, &mut sum).is_err() {
+            return false;
+        }
+        let mut h = BCRYPT_KEY_HANDLE::default();
+        if BCryptImportKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, None, BCRYPT_ECCPUBLIC_BLOB, &mut h, &blob, 0).is_err() {
+            return false;
+        }
+        let ok = BCryptVerifySignature(h, None, &sum, signature, BCRYPT_FLAGS(0)).is_ok();
+        let _ = BCryptDestroyKey(h);
+        ok
+    }
+}
 pub fn sha256(b: &[u8]) -> String {
     use windows::Win32::Security::Cryptography::*;
     let mut sum = [0u8; 32];

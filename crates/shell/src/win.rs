@@ -487,6 +487,10 @@ pub fn cancel_ime(h: isize) {
     }
 }
 
+/// Whether a copy has got as far as having windows.
+pub fn there() -> bool {
+    unsafe { FindWindowW(HOST, &home()).is_ok() }
+}
 /// Send a request to the instance that is already running.
 pub fn call(c: Call) -> Option<u32> {
     unsafe {

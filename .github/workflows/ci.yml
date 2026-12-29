@@ -38,6 +38,22 @@ jobs:
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo build --release --locked -p smooth-shell
       - run: target\release\ukishima.exe --version
+      # A key of its own, made and thrown away here: what the script signs is what the program accepts.
+      - name: sign and check
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'signed'
+          New-Item -ItemType Directory $d | Out-Null
+          Compress-Archive target\release\ukishima.exe (Join-Path $d 'Ukishima.zip')
+          $p = ConvertTo-SecureString 'only-for-this-run' -AsPlainText -Force
+          & packaging\release\make-key.ps1 -Backup (Join-Path $d 'backup.pfx') -Out (Join-Path $d 'public-key.txt') -Password $p
+          & packaging\release\sign.ps1 -Zip (Join-Path $d 'Ukishima.zip') -PublicKey (Join-Path $d 'public-key.txt') -Out (Join-Path $d 'upload') -Yes
+          Get-Content (Join-Path $d 'upload\ukishima.sig')
+          $env:UKISHIMA_SIGNED = $d
+          cargo test --release --locked -p smooth-shell signed_by_the_script -- --nocapture
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test --release --locked -p smooth-shell --test handover -- --include-ignored --nocapture
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: ukishima-x64
