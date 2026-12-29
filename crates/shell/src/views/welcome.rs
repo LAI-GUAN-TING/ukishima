@@ -41,7 +41,10 @@ pub fn draw(ui: &mut Ui, step: u8) {
                     g::KEYBOARD,
                     ours("Replaces the taskbar; takes Win, Alt+Tab, Win+V and volume keys", "取代工作列，接管 Win、Alt+Tab、Win+V 和音量鍵", "替换任务栏，接管 Win、Alt+Tab、Win+V 和音量键"),
                 ),
-                (g::SHIELD, ours("Reads the clipboard and notifications; they stay on this PC", "讀取剪貼簿和通知，內容只留在這台電腦", "读取剪贴板和通知，内容只留在这台电脑")),
+                (
+                    g::SHIELD,
+                    ours("Reads the clipboard, notifications and login codes, on this PC only", "讀取剪貼簿、通知和驗證碼，內容只留在這台電腦", "读取剪贴板、通知和验证码，内容只留在这台电脑"),
+                ),
                 (g::GLOBE, ours("Asks lrclib.net for lyrics and GitHub for new versions", "向 lrclib.net 查歌詞，每天問 GitHub 有沒有新版", "向 lrclib.net 查歌词，每天问 GitHub 有没有新版")),
                 (g::RESTART, ours("Starts with Windows", "開機時自動啟動", "开机时自动启动")),
             ] {
@@ -142,7 +145,7 @@ fn extras(ui: &mut Ui, mut a: Rect) {
             ui,
             r,
             ours("Google Calendar", "Google 日曆", "Google 日历"),
-            ours("Pick your calendar there, copy “Secret address in iCal format”", "點左邊你的日曆，複製最下面「iCal 格式的私人網址」", "点左边你的日历，复制最下面“iCal 格式的私人网址”"),
+            ours("Choose yours there, copy its secret iCal address", "點左邊你的日曆，複製最下面「iCal 格式的私人網址」", "点左边你的日历，复制最下面“iCal 格式的私人网址”"),
             104.0,
         );
         press(ui, r, ours("Open it", "開啟頁面", "打开页面"), Act::Url("https://calendar.google.com/calendar/r/settings".into()));
