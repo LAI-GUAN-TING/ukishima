@@ -2719,6 +2719,13 @@ impl App {
         if let Some(v) = Version::parse(&failed) {
             self.say_update(&tr("Ukishima {} did not start").replace("{}", &v.to_string()), &tr("So this is {} again").replace("{}", &own));
         }
+        if std::mem::take(&mut self.st.cfg.general.news_told) {
+            if self.st.cfg.general.welcomed && failed.is_empty() {
+                self.say_update(tr("Looking for new versions is on now"), tr("Once a day, from GitHub. Settings → About turns it off."));
+            }
+            self.unsaved.config = true;
+            self.after(Tick::Save, 2_000);
+        }
         // There is no hurry, and maybe no network yet.
         self.after(Tick::Update, 40_000);
         // By then the old copy has seen that this one is well.

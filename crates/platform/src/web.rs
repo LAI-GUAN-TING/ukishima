@@ -141,13 +141,14 @@ mod tests {
     #[test]
     #[ignore]
     fn over_the_other_server() {
-        const FILE: &str = "https://github.com/LAI-GUAN-TING/ukishima/releases/download/v1.2/Ukishima.zip";
+        // Not a file of ours: every run would count as a download.
+        const FILE: &str = "https://github.com/cli/cli/releases/download/v2.0.0/gh_2.0.0_checksums.txt";
         assert!(file(FILE, 1 << 20, |_| {}).is_err(), "only the program and its signature may be asked for");
         let Got::Elsewhere(next) = ask(FILE, 1 << 20, |_, _, _| true, &mut |_| {}).unwrap() else { panic!("GitHub keeps it at the same place") };
         let mut heard = 0;
         let Got::All(b) = ask(&next, 64 << 20, may_follow, &mut |n| heard = n).unwrap() else { panic!("sent on once more") };
         assert_eq!(heard, b.len());
-        assert_eq!(crate::util::sha256(&b), "c5110018260364bc5fab3e768d29ca97949f338e86cd9b9d4372b19272254885");
+        assert_eq!(crate::util::sha256(&b), "bf5afb62abb8ff0158bf1bc1c96e0f91e6b6fed5ae0d961b9a6967d391561471");
     }
     #[test]
     fn refused_before_a_connection() {

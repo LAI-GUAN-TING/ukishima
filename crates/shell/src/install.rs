@@ -183,7 +183,12 @@ pub fn uninstall() -> Done {
     } else if ours {
         smooth_core::store::forget(&util::data_dir());
     }
-    ask(tr("Ukishima has been removed."), MB_OK | MB_ICONINFORMATION);
+    let mut text = tr("Ukishima has been removed.").to_string();
+    // The folder it was unpacked to is not ours to delete: it may hold anything.
+    if let Some(d) = exe().parent().filter(|_| exe() != to) {
+        text += &format!("\n\n{}\n{}", tr("What you unpacked is still here. You can delete it:"), d.display());
+    }
+    ask(&text, MB_OK | MB_ICONINFORMATION);
     if exe() == to {
         // A running program cannot delete itself, so a command does it a moment later:
         // this one file, and its folder if nothing else is in it.

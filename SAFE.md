@@ -1,4 +1,4 @@
-# Ukishima（浮島）1.3：安全與改動
+# Ukishima（浮島）1.4：安全與改動
 
 以 [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0（commit f8599a8）修改，2026-12-29。授權同原作：GPL-3.0。與原作者無關，不是官方版本。
 
@@ -29,7 +29,7 @@
 - `github.com/users/<名稱>/contributions`：公開的活動格子。不需要密碼或金鑰。
 - `calendar.google.com/calendar/ical/….ics`：Google 日曆，只能讀，不能改。
 - `lrclib.net/api/get`、`/api/search`：歌詞，按「一次設定好」或自己打開後才會查。送出歌名、歌手和長度，對方看得到你的 IP。瀏覽器裡播的東西，只有開著 YouTube Music 視窗時才會查。
-- `api.github.com/repos/LAI-GUAN-TING/ukishima/releases/latest`：新版通知，預設開，可以在設定 → 關於關掉。每天問一次最新的版本號，不送出任何關於你的資料，對方看得到你的 IP 和目前的版本。按「現在檢查」時也會問一次。
+- `api.github.com/repos/LAI-GUAN-TING/ukishima/releases/latest`：新版通知，預設開，可以在設定 → 關於關掉。從 1.3 以前升級上來時會打開一次並告訴你，之後關掉就不會再自己打開。每天問一次最新的版本號，不送出任何關於你的資料，對方看得到你的 IP 和目前的版本。按「現在檢查」時也會問一次。
 - `github.com/LAI-GUAN-TING/ukishima/releases/download/v…/ukishima.exe` 和 `ukishima.sig`：只有按下「立即更新」時。GitHub 會轉到 `release-assets.githubusercontent.com` 或 `objects.githubusercontent.com` 下載，這是唯一會跟隨的轉址。
 - `www.youtube.com/oembed`：貼上歌單連結、又沒有自己取名時，問它叫什麼名字。送出那個歌單或歌曲的編號。
 

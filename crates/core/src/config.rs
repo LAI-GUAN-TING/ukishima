@@ -139,6 +139,11 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub once a day whether there is a new version. Fetching it takes a press.
     pub news: bool,
+    /// Version 1.2 wrote down that nobody had asked for that. A file without this mark is that old, or from 1.3.
+    news_known: bool,
+    /// Turned on just now by `parse`, which the user has to be told.
+    #[serde(skip)]
+    pub news_told: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -311,6 +316,8 @@ impl Default for General {
             week_starts_monday: true,
             welcomed: false,
             news: true,
+            news_known: true,
+            news_told: false,
         }
     }
 }
@@ -463,6 +470,11 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };
+        // It is on for everybody since 1.4, once. Whoever turns it off after that keeps it off.
+        if t.get("general").is_some_and(|g| g.get("news_known").is_none()) {
+            c.general.news_told = !c.general.news;
+            c.general.news = true;
+        }
         c.repair();
         c
     }
@@ -533,6 +545,18 @@ mod tests {
         assert_eq!(taken(&c), [true; 8]);
         assert!(c.bar.edge == Edge::Bottom && !c.ai.claude && !c.home.edge && c.weather.town.is_none());
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn looking_for_new_versions_is_turned_on_once() {
+        let mut c = Config::parse("[general]\nwelcomed = true\nnews = false");
+        assert!(c.general.news && c.general.news_told);
+        c.general.news = false;
+        let c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert!(!c.general.news && !c.general.news_told, "switched off by the user, so it stays off");
+        for t in ["", "[general]\nnews = true", "[general]\nname = \"x\""] {
+            let c = Config::parse(t);
+            assert!(c.general.news && !c.general.news_told, "{t}");
+        }
     }
     #[test]
     fn what_was_taken_out_stays_off() {

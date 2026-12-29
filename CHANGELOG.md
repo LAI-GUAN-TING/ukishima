@@ -1,5 +1,13 @@
 # Changes
 
+## Ukishima 1.4 (2026-12-29)
+
+- Looking for new versions is now on for everybody, also where an older version had left it off. It says so once; whoever turns it off
+  after that keeps it off.
+- `uninstall.bat` no longer leaves an empty black window open behind its questions.
+- After removing Ukishima it says which folder is left to delete.
+- From 1.3, press "Update now". From 1.2 or older, put the new files in place by hand once more.
+
 ## Ukishima 1.3 (2026-12-29)
 
 - When there is a new version, one press on "Update now" fetches it, puts it in place and starts it. Your settings and a running timer stay.
