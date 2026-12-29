@@ -38,7 +38,7 @@
 
 ## 檔案
 
-`start.bat` 啟動（也會換上 `ukishima-new.exe`），`restore.bat` 關閉並還原 Windows 工作列。改了什麼可以和標籤 `v0.6.0` 比較：`git diff v0.6.0`。
+`start.bat` 啟動（也會換上 `ukishima-new.exe`），`restore.bat` 關閉並還原 Windows 工作列。改了什麼可以和原作 0.6.0 的 commit 比較：`git diff f8599a8`。
 
 自己編譯：Rust 加 Visual Studio 的 C++ 工具，`cargo build --release`。附上的 `ukishima.exe` 是在 Linux 上用 `x86_64-pc-windows-gnu` 和 LLVM 的 lld 編譯的；不要用 GNU ld 2.41.90，它會寫錯重新定位，在 Windows 上一啟動就當掉。
 
