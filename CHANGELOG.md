@@ -1,5 +1,9 @@
 # Changes
 
+## Next version
+
+- "Look now" really asks GitHub every time. It showed the answer of the last look, which could be a day old.
+
 ## Ukishima 1.4 (2026-12-29)
 
 - Looking for new versions is now on for everybody, also where an older version had left it off. It says so once; whoever turns it off
