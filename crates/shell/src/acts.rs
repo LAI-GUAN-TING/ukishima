@@ -419,6 +419,7 @@ impl App {
             }
             Act::Music => {
                 self.reveal();
+                self.no_rest();
                 let own = self.ytm.filter(|h| wins::exists(*h) && !self.closes(*h));
                 // Whoever has the app does not mean a tab of the browser.
                 let installed = self.installed();

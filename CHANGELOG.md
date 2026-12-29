@@ -2,7 +2,8 @@
 
 ## Ukishima 1.6 (2026-12-29)
 
-- A button that stops the music, next to the others on the bar. It closes YouTube Music as well.
+- A button that stops the music, next to the others on the bar. YouTube Music stays out of sight for ten minutes, so that the
+  next playlist begins at once, and is closed after that.
 - YouTube Music no longer has an icon of its own on the bar while the music buttons are there. Settings → Home panel brings it back.
 - After searching in the window of YouTube Music, it goes down by itself as soon as a song has been picked. That can be turned off, too.
 - Whoever has YouTube Music as an app hears playlists there, also while a tab of Edge shows the same page.

@@ -395,7 +395,7 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Music) {
                 l.toggle(
                     ours("Icon of YouTube Music on the bar", "工具列顯示 YouTube Music 圖示", "工具栏显示 YouTube Music 图标"),
-                    ours("Off: the music buttons are enough, and ■ closes it", "關閉時只留音樂按鈕，按 ■ 就會關掉它", "关闭时只留音乐按钮，按 ■ 就会关掉它"),
+                    ours("Off: the music buttons are enough, and ■ stops it", "關閉時只留音樂按鈕，按 ■ 停止", "关闭时只留音乐按钮，按 ■ 停止"),
                     cfg.home.icon,
                     |c| c.home.icon ^= true,
                 );

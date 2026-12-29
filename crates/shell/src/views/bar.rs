@@ -282,7 +282,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let Some(t) = &st.track else { return f.add(H, |ui, r| ui.p.icon(g::MUSIC, r, 17.0, c.text)) };
             use smooth_platform::media::Cmd;
             let stop = if smooth_core::songs::in_edge(&t.app, st.cfg.home.only_music) {
-                ours("Stop the music and close YouTube Music", "停止音樂並關閉 YouTube Music", "停止音乐并关闭 YouTube Music")
+                ours("Stop the music (YouTube Music closes after 10 minutes)", "停止音樂（10 分鐘沒用就關閉 YouTube Music）", "停止音乐（10 分钟没用就关闭 YouTube Music）")
             } else {
                 ours("Stop the music", "停止音樂", "停止音乐")
             };

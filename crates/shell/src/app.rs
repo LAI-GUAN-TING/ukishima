@@ -82,6 +82,8 @@ pub enum Tick {
     Song,
     /// A song was picked in its window, which can go down now.
     Tidy,
+    /// The music was stopped a while ago.
+    Rest,
     /// The pointer has rested on the picture of a window.
     Peek,
     /// Time to stop the music.
@@ -228,6 +230,16 @@ impl Opening {
     }
 }
 
+/// YouTube Music after the music was stopped.
+struct Rest {
+    window: isize,
+    since: Instant,
+    /// What it would go on with. Nobody is told, for whoever stopped the music wants to see nothing of it.
+    track: Option<media::Track>,
+}
+/// So long nobody has to need it before it is closed.
+const REST: Duration = Duration::from_secs(600);
+
 pub struct App {
     pub gfx: Rc<Gfx>,
     pub st: State,
@@ -274,6 +286,8 @@ pub struct App {
     pub ytm: Option<isize>,
     /// It was brought up to look for a song, and since when.
     pub looking: Option<(isize, Instant)>,
+    /// The music was stopped, but its window stays for a while, out of sight, so that the next playlist begins at once.
+    rest: Option<Rest>,
     /// Windows that were told to close, and when. They may still be there for a moment, but they are no use any more.
     closing: Vec<(isize, Instant)>,
     /// The last song that was heard, and since when there has been none at all.
@@ -429,6 +443,7 @@ impl App {
             passing: None,
             ytm,
             looking: None,
+            rest: None,
             closing: vec![],
             sang: (None, None),
             skipped: None,
@@ -786,6 +801,7 @@ impl App {
                 }
             }
             Tick::Song => self.song_window(),
+            Tick::Rest => self.rested(),
             Tick::Tidy => {
                 if let Some((h, _)) = self.looking.take().filter(|l| wins::exists(l.0) && !wins::is_down(l.0)) {
                     wins::minimize(h);
@@ -1118,6 +1134,7 @@ impl App {
     pub fn play_song(&mut self, s: Song) {
         let (key, name) = (s.key().to_string(), s.name.clone());
         self.looking = None;
+        self.rest = None;
         let coming = self.song.as_ref().is_some_and(|o| o.key.is_some() && o.ask.is_none() && o.window.is_none() && !o.drop);
         let way = way(self.edge.there(), self.installed(), self.own_page().is_some());
         if way != Way::There && !(coming && self.edge.there()) {
@@ -1228,7 +1245,7 @@ impl App {
             wins::hold_front(false);
             match o.window {
                 Some(h) => {
-                    let home = o.home.filter(|r| !wins::in_corner(*r)).or_else(|| self.beside()).unwrap_or((100, 100, 440, 700));
+                    let home = o.home.filter(|r| !wins::in_corner(*r)).or_else(|| self.beside()).unwrap_or(BESIDE);
                     self.st.hushed = Some(h);
                     wins::hand_over(h, home, o.old.filter(|h| wins::exists(*h)));
                 }
@@ -1337,7 +1354,8 @@ impl App {
     pub fn closes(&self, h: isize) -> bool {
         self.closing.iter().any(|c| c.0 == h && c.1.elapsed() < Duration::from_secs(5))
     }
-    /// Silence. YouTube Music is closed as well; without its icon on the bar nobody else would do that.
+    /// Silence, and nothing of YouTube Music is left to see. It is closed when nobody has needed it for a while; without its
+    /// icon on the bar nobody else would do that.
     pub fn stop_music(&mut self) {
         let _ = self.to.media.send(media::Cmd::Pause);
         let st = &mut self.st;
@@ -1345,17 +1363,39 @@ impl App {
             (t.position, t.at, t.playing) = (t.now(), Instant::now(), false);
         }
         // Another player is left alone.
-        let theirs = st.track.as_ref().is_some_and(|t| {
-            let app = t.app.to_lowercase();
-            !in_edge(&app, st.cfg.home.only_music) && !(st.cfg.home.only_music && (app.contains("chrome") || app.contains("brave")))
-        });
+        let theirs = st.track.as_ref().is_some_and(|t| !from_ytm(t, st.cfg.home.only_music));
         st.sleep = None;
         self.cancel(Tick::Sleep);
         if let Some((loud, _)) = self.fade.take().filter(|f| f.0 > 0.0) {
             let _ = self.to.audio.send(audio::Cmd::Volume(loud));
         }
         let mut go: Vec<isize> = vec![];
-        let coming = self.song.take().filter(|o| o.key.is_some());
+        let mut coming = self.song.take().filter(|o| o.key.is_some());
+        // One that plays already is as good as one that has been there for long. Any other could still begin after this.
+        if coming.as_ref().is_some_and(|o| o.plays.is_some()) {
+            if let Some(o) = coming.take() {
+                if let Some(h) = o.window {
+                    let home = o.home.filter(|r| !wins::in_corner(*r)).or_else(|| self.beside()).unwrap_or(BESIDE);
+                    self.ytm = Some(h);
+                    wins::hand_over(h, home, o.old.filter(|h| wins::exists(*h)));
+                }
+            }
+        }
+        if let Some(h) = self.own_page().filter(|_| !theirs && coming.is_none()) {
+            if !wins::is_down(h) && !wins::is_veiled(h) {
+                wins::minimize(h);
+            }
+            let st = &mut self.st;
+            let track = st.track.take();
+            (st.cover, st.backdrop, st.opening, st.from) = (None, None, None, None);
+            (self.looking, self.sang) = (None, (None, None));
+            self.rest = Some(Rest { window: h, since: Instant::now(), track });
+            // In case it did not listen the first time.
+            self.later(Tick::Rest, 2500);
+            self.dirty |= topic::MEDIA | topic::APPS;
+            self.windows();
+            return;
+        }
         if !theirs || coming.is_some() {
             go.extend(self.own_page());
         }
@@ -1371,6 +1411,51 @@ impl App {
         }
         (self.st.opening, self.looking, self.sang) = (None, None, (None, None));
         self.dirty |= topic::MEDIA;
+        self.close_music(go);
+    }
+    /// What the player says while YouTube Music rests: nothing, unless somebody made it go on.
+    fn resting(&mut self, t: Option<media::Track>) -> Option<media::Track> {
+        let only = self.st.cfg.home.only_music;
+        let Some(r) = &mut self.rest else { return t };
+        match &t {
+            Some(t) if !from_ytm(t, only) => {}
+            Some(n) if n.playing && r.since.elapsed() > Duration::from_secs(5) => {
+                // With a key of the keyboard, or in its window.
+                self.rest = None;
+                self.cancel(Tick::Rest);
+            }
+            _ => {
+                r.track = t;
+                return None;
+            }
+        }
+        t
+    }
+    /// Somebody wants to see it again.
+    pub fn no_rest(&mut self) {
+        if let Some(r) = self.rest.take() {
+            self.cancel(Tick::Rest);
+            if r.track.is_some() {
+                self.message(Msg::Track(r.track));
+            }
+        }
+    }
+    fn rested(&mut self) {
+        let Some(r) = &self.rest else { return };
+        if r.track.as_ref().is_some_and(|t| t.playing) && r.since.elapsed() < Duration::from_secs(5) {
+            let _ = self.to.media.send(media::Cmd::Pause);
+        }
+        let left = REST.saturating_sub(r.since.elapsed());
+        if !left.is_zero() {
+            return self.after(Tick::Rest, left.as_millis() as u64 + 10);
+        }
+        let h = r.window;
+        self.rest = None;
+        if wins::exists(h) && wins::is_down(h) {
+            self.close_music(vec![h]);
+        }
+    }
+    fn close_music(&mut self, mut go: Vec<isize>) {
         go.sort_unstable();
         go.dedup();
         if go.is_empty() {
@@ -1664,6 +1749,10 @@ impl App {
     }
 
     pub fn message(&mut self, m: Msg) {
+        let m = match m {
+            Msg::Track(t) => Msg::Track(self.resting(t)),
+            m => m,
+        };
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
@@ -2222,6 +2311,11 @@ impl App {
         if self.st.hushed.is_some_and(|h| list.iter().any(|w| w.hwnd == h && !w.minimized)) && self.song.is_none() {
             self.st.hushed = None;
         }
+        // It has been fetched in another way, with Alt+Tab for example.
+        if self.rest.as_ref().is_some_and(|r| r.since.elapsed() > Duration::from_secs(3) && wins::visible(r.window) && !wins::is_down(r.window) && !wins::is_veiled(r.window)) {
+            self.no_rest();
+        }
+        let resting = self.rest.as_ref().map(|r| r.window);
         if self.looking.is_some_and(|(h, since)| since.elapsed() > Duration::from_secs(3) && !list.iter().any(|w| w.hwnd == h && !w.minimized)) {
             self.looking = None;
         }
@@ -2244,7 +2338,8 @@ impl App {
         }
         // The music buttons stand for YouTube Music, so its icon is not there as well.
         let quiet = !st.cfg.home.icon && st.cfg.bar.order.contains(&Island::Music);
-        let pairs: Vec<(isize, String)> = list.iter().filter(|w| !quiet || own != Some(w.hwnd) && !is_ytm(&w.title)).map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
+        let pairs: Vec<(isize, String)> =
+            list.iter().filter(|w| resting != Some(w.hwnd)).filter(|w| !quiet || own != Some(w.hwnd) && !is_ytm(&w.title)).map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
         let mut hidden = st.cfg.bar.hidden_apps.clone();
         hidden.extend(st.apps.iter().filter(|a| quiet && a.name == YTM).map(|a| a.id.clone()));
         let pins = st.pins().to_vec();
@@ -3147,6 +3242,10 @@ impl App {
             wins::peek(None, 0);
         }
         self.reveal();
+        // Nobody is left who would close it later.
+        if let Some(r) = self.rest.take().filter(|r| wins::exists(r.window) && wins::is_down(r.window)) {
+            wins::close(r.window);
+        }
         if let Some((loud, _)) = self.fade.take().filter(|f| f.0 > 0.0) {
             let _ = self.to.audio.send(audio::Cmd::Volume(loud));
             std::thread::sleep(Duration::from_millis(120));
@@ -3173,6 +3272,13 @@ impl App {
     }
 }
 
+/// Where a window of YouTube Music opens if nothing better is known.
+const BESIDE: (i32, i32, i32, i32) = (100, 100, 440, 700);
+/// Whether this is YouTube Music, as far as anybody can tell.
+fn from_ytm(t: &media::Track, only_music: bool) -> bool {
+    let app = t.app.to_lowercase();
+    in_edge(&app, only_music) || only_music && (app.contains("chrome") || app.contains("brave"))
+}
 /// What Windows calls the app.
 const YTM: &str = "YouTube Music";
 /// How long the music takes to fade away at bedtime.
