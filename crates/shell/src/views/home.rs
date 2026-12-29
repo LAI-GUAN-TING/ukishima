@@ -5,7 +5,7 @@ use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::color::Color;
 use smooth_core::date::{clock, countdown, minutes};
-use smooth_core::i18n::{capital, long_date, tr, weekday_short};
+use smooth_core::i18n::{capital, long_date, ours, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
@@ -301,7 +301,7 @@ fn song(ui: &mut Ui, r: Rect, tint: Color) {
             ui.p.icon(glyph, b, size, faint);
         }
     }
-    key(ui, keys.cut_right(30.0).center(30.0, 30.0), g::MUSIC, 15.0, "選歌", soft, choose(st));
+    key(ui, keys.cut_right(30.0).center(30.0, 30.0), g::MUSIC, 15.0, ours("Songs", "選歌", "选歌"), soft, choose(st));
     keys.cut_left(12.0);
     let mute = keys.cut_left(26.0).center(26.0, 26.0);
     key(ui, mute, super::bar::volume_glyph(st), 14.0, if st.sound.muted { tr("Unmute") } else { tr("Mute") }, soft, Act::Mute);
@@ -353,7 +353,7 @@ fn rest(ui: &mut Ui, r: Rect, tint: Color) {
     if st.cfg.home.media {
         a.cut_top(12.0);
         let mut row = a.cut_top(34.0);
-        ui.button(row.cut_right(96.0), Some(g::MUSIC), "選歌", Kind::Normal, choose(st));
+        ui.button(row.cut_right(96.0), Some(g::MUSIC), ours("Songs", "選歌", "选歌"), Kind::Normal, choose(st));
         row.cut_right(16.0);
         ui.icon_button(row.cut_left(28.0).center(28.0, 28.0), super::bar::volume_glyph(st), if st.sound.muted { tr("Unmute") } else { tr("Mute") }, Act::Mute);
         row.cut_left(8.0);
@@ -416,15 +416,21 @@ fn focused(ui: &mut Ui, r: Rect) {
     let today = st.today();
     let (secs, n) = st.focus_log.on(today);
     let mut left = a.cut_left(150.0);
-    ui.text("今天專注", left.cut_top(18.0), 12.0, 400, c.dim);
-    ui.text(&if secs > 0 { smooth_core::i18n::span(secs) } else { "還沒開始".into() }, left.cut_top(34.0), if secs > 0 { 23.0 } else { 17.0 }, 600, if secs > 0 { c.text } else { c.dim });
+    ui.text(ours("Focus today", "今天專注", "今天专注"), left.cut_top(18.0), 12.0, 400, c.dim);
+    ui.text(
+        &if secs > 0 { smooth_core::i18n::span(secs) } else { ours("Not yet", "還沒開始", "还没开始").into() },
+        left.cut_top(34.0),
+        if secs > 0 { 23.0 } else { 17.0 },
+        600,
+        if secs > 0 { c.text } else { c.dim },
+    );
     let days = st.focus_log.streak(today);
     let mut line = vec![];
     if n > 0 {
-        line.push(format!("完成 {n} 次"));
+        line.push(ours("{} done", "完成 {} 次", "完成 {} 次").replace("{}", &n.to_string()));
     }
     if days > 1 {
-        line.push(format!("連續 {days} 天"));
+        line.push(ours("{} days in a row", "連續 {} 天", "连续 {} 天").replace("{}", &days.to_string()));
     }
     ui.text(&line.join(" · "), rect(left.x, left.y + 6.0, left.w, 18.0), 12.0, 600, c.accent);
     a.cut_left(10.0);

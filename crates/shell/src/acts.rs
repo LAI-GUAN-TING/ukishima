@@ -6,7 +6,7 @@ use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{ours, tr};
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
@@ -375,7 +375,7 @@ impl App {
                         util::run("msedge.exe", "edge://extensions/", false);
                     });
                 }
-                Err(e) => self.say("沒有設定成功", &e.to_string()),
+                Err(e) => self.say(ours("That did not work", "沒有設定成功", "没有设置成功"), &e.to_string()),
             },
             Act::Sleep => {
                 let next = match self.st.sleep.map(|s| s.1) {
@@ -666,12 +666,15 @@ impl App {
                 use smooth_core::songs::{Song, MOST};
                 let Some(s) = Song::parse(&text) else {
                     if !text.trim().is_empty() {
-                        self.say("這不是 YouTube Music 的連結", "請貼上歌單或歌曲的分享連結，前面可以加名稱");
+                        self.say(
+                            ours("This is not a link to YouTube Music", "這不是 YouTube Music 的連結", "这不是 YouTube Music 的链接"),
+                            ours("Paste the link of a playlist or a song. A name may stand in front", "請貼上歌單或歌曲的分享連結，前面可以加名稱", "请粘贴歌单或歌曲的分享链接，前面可以加名称"),
+                        );
                     }
                     return;
                 };
                 if self.st.cfg.home.songs.len() >= MOST {
-                    return self.say("放不下了", "請先刪掉一個");
+                    return self.say(ours("There is no more room", "放不下了", "放不下了"), ours("Remove one first", "請先刪掉一個", "请先删掉一个"));
                 }
                 clear(self);
                 if !self.st.cfg.home.songs.iter().any(|x| x.same(&s)) {
@@ -686,7 +689,14 @@ impl App {
                 if url.starts_with("http://") {
                     self.say(tr("Only addresses that start with https:// work"), "");
                 } else if url.starts_with("https://") && !url.starts_with(smooth_core::allow::CALENDAR) {
-                    self.say("只接受 Google 日曆", "請貼上「iCal 格式的私人網址」，開頭是 https://calendar.google.com/calendar/ical/");
+                    self.say(
+                        ours("Only Google Calendar is accepted", "只接受 Google 日曆", "只接受 Google 日历"),
+                        ours(
+                            "Paste the secret address in iCal format. It begins with https://calendar.google.com/calendar/ical/",
+                            "請貼上「iCal 格式的私人網址」，開頭是 https://calendar.google.com/calendar/ical/",
+                            "请粘贴“iCal 格式的私人网址”，开头是 https://calendar.google.com/calendar/ical/",
+                        ),
+                    );
                 } else if url.starts_with("https://") {
                     clear(self);
                     self.set_field(None);
@@ -703,7 +713,7 @@ impl App {
                 if from.starts_with("http://") {
                     self.say(tr("Only addresses that start with https:// work"), "");
                 } else if from.starts_with("https://") {
-                    self.say("只能讀這台電腦上的檔案", "");
+                    self.say(ours("Only files on this PC can be read", "只能讀這台電腦上的檔案", "只能读取这台电脑上的文件"), "");
                 } else if std::path::Path::new(&from).is_file() {
                     clear(self);
                     self.set_field(None);

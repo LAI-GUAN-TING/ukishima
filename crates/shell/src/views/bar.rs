@@ -8,7 +8,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
-use smooth_core::i18n::{plural, span, tr, weekday_short};
+use smooth_core::i18n::{ours, plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
@@ -150,7 +150,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         // With something to play it has several buttons.
         Island::Music if st.track.is_some() => None,
-        Island::Music => Some(("選歌（滾輪調音量）".into(), Act::Songs)),
+        Island::Music => Some((ours("Songs (scroll for the volume)", "選歌（滾輪調音量）", "选歌（滚轮调音量）").into(), Act::Songs)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -292,7 +292,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 (g::PREV, tr("Previous"), t.can_prev, Act::Media(Cmd::Prev)),
                 (if t.playing { g::PAUSE } else { g::PLAY }, if t.playing { tr("Pause") } else { tr("Play") }, true, Act::Media(Cmd::Toggle)),
                 (g::NEXT, tr("Next"), t.can_next, Act::Media(Cmd::Next)),
-                (g::MUSIC, "選歌（滾輪調音量）", true, Act::Songs),
+                (g::MUSIC, ours("Songs (scroll for the volume)", "選歌（滾輪調音量）", "选歌（滚轮调音量）"), true, Act::Songs),
             ] {
                 f.add(32.0, |ui, r| {
                     ui.p.icon(glyph, r, 15.0, if able { c.text } else { c.faint });
@@ -616,18 +616,20 @@ fn event(f: &mut Flow, st: &State, e: &Happening, t: f32) {
     let t = if st.look.animations { t } else { 9.0 };
     let (level, glyph, col, title, sub) = match e {
         Happening::Power(b) if b.plugged => {
-            let sub = if b.charging { "正在充電" } else { "使用外接電源" };
-            (Some(b.percent), g::BOLT, c.good, "已接上電源".to_string(), sub.to_string())
+            let sub = if b.charging { ours("Charging", "正在充電", "正在充电") } else { ours("On external power", "使用外接電源", "使用外接电源") };
+            (Some(b.percent), g::BOLT, c.good, ours("Plugged in", "已接上電源", "已接上电源").to_string(), sub.to_string())
         }
         Happening::Power(b) => {
-            let left = b.minutes.map_or("使用電池".into(), |m| format!("約可用 {}", span(m as i64 * 60)));
-            (Some(b.percent), battery_glyph(b), if b.percent <= 20 { c.warn } else { c.accent }, "已拔掉電源".to_string(), left)
+            let left = b.minutes.map_or(ours("On battery", "使用電池", "使用电池").into(), |m| ours("About {} left", "約可用 {}", "约可用 {}").replace("{}", &span(m as i64 * 60)));
+            (Some(b.percent), battery_glyph(b), if b.percent <= 20 { c.warn } else { c.accent }, ours("Unplugged", "已拔掉電源", "已拔掉电源").to_string(), left)
         }
-        Happening::Low(p) => (Some(*p), g::BOLT, if *p <= 10 { c.bad } else { c.warn }, "電量不足".to_string(), "請接上電源".to_string()),
+        Happening::Low(p) => {
+            (Some(*p), g::BOLT, if *p <= 10 { c.bad } else { c.warn }, ours("Battery low", "電量不足", "电量不足").to_string(), ours("Plug it in", "請接上電源", "请接上电源").to_string())
+        }
         Happening::Device(d) => {
             let n = d.name.to_lowercase();
             let ears = ["head", "bud", "ear", "pods", "wh-", "wf-", "耳"].iter().any(|k| n.contains(k));
-            let sub = if d.connected { "已連線" } else { "已中斷連線" };
+            let sub = if d.connected { ours("Connected", "已連線", "已连接") } else { ours("Disconnected", "已中斷連線", "已断开连接") };
             (d.battery.filter(|_| d.connected), if ears { g::HEADPHONES } else { g::BLUETOOTH }, if d.connected { c.accent } else { c.dim }, d.name.clone(), sub.to_string())
         }
     };

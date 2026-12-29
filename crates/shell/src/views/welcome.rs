@@ -2,7 +2,7 @@
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Edge, Theme};
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{ours, tr};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -23,11 +23,20 @@ pub fn draw(ui: &mut Ui, step: u8) {
             a.cut_top(62.0);
             ui.text(&tr("This is {}").replace("{}", smooth_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
             a.cut_top(6.0);
-            let h = ui.para(tr("A floating bar instead of the taskbar, and one pill in the middle that turns into whatever you need: music, search, notes, a timer."), a, 14.0, c.dim);
+            let h = ui.para(
+                ours(
+                    "A floating bar, with one pill in the middle that turns into whatever you need: music, lyrics, a timer, notes.",
+                    "一條浮動工具列，中間的膠囊會變成你需要的東西：音樂、歌詞、計時器、待辦。",
+                    "一条浮动工具栏，中间的胶囊会变成你需要的东西：音乐、歌词、计时器、待办。",
+                ),
+                a,
+                14.0,
+                c.dim,
+            );
             a.cut_top(h + 20.0);
             for (gl, t) in [
-                (g::KEYBOARD, tr("The Windows key opens Start and search")),
-                (g::SHIELD, tr("No account, no tracking, everything stays on this PC")),
+                (g::KEYBOARD, ours("Your taskbar and keys stay as they are until you change it", "工作列和按鍵都維持原樣，想換再打開", "任务栏和按键都保持原样，想换再打开")),
+                (g::SHIELD, ours("No account, no tracking, online only for what you turn on", "不需帳號、沒有追蹤，只有你打開的功能才會連網", "不需要账号、没有跟踪，只有你打开的功能才会联网")),
                 (g::RESTART, tr("Quit at any time and your taskbar comes back")),
             ] {
                 let mut r = a.cut_top(30.0);

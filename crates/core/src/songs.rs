@@ -1,5 +1,6 @@
 //! Playlists and songs of YouTube Music that are kept in the panel. An address is taken apart and put together anew, so
 //! that nothing but YouTube Music is ever opened from here.
+use crate::i18n::ours;
 use crate::search::encode;
 use serde::{Deserialize, Serialize};
 
@@ -46,15 +47,15 @@ pub const MOST: usize = 15;
 
 /// What YouTube Music puts together for everyone from what they listen to. The addresses are the same for all; who is signed
 /// in decides what is inside.
-const MIXES: [(&str, &str); 5] = [
-    ("最常聽", "RDTMAK5uy_nilrsVWxrKskY0ZUpVZ3zpB0u4LwWTVJ4"),
-    ("我的特輯", "RDTMAK5uy_kset8DisdE7LSD4TNjEVvrKRTmG7a56sY"),
-    ("我的合輯 1", "RDTMAK5uy_nGQKSMIkpr4o9VI_2i56pkGliD6FQRo50"),
-    ("我的合輯 2", "RDTMAK5uy_lz2owBgwWf1mjzyn_NbxzMViQzIg8IAIg"),
-    ("我的合輯 3", "RDTMAK5uy_k5UUl0lmrrfrjMpsT0CoMpdcBz1ruAO1k"),
+const MIXES: [([&str; 3], &str); 5] = [
+    (["Replay Mix", "最常聽", "最常听"], "RDTMAK5uy_nilrsVWxrKskY0ZUpVZ3zpB0u4LwWTVJ4"),
+    (["Supermix", "我的特輯", "我的特辑"], "RDTMAK5uy_kset8DisdE7LSD4TNjEVvrKRTmG7a56sY"),
+    (["My Mix 1", "我的合輯 1", "我的合辑 1"], "RDTMAK5uy_nGQKSMIkpr4o9VI_2i56pkGliD6FQRo50"),
+    (["My Mix 2", "我的合輯 2", "我的合辑 2"], "RDTMAK5uy_lz2owBgwWf1mjzyn_NbxzMViQzIg8IAIg"),
+    (["My Mix 3", "我的合輯 3", "我的合辑 3"], "RDTMAK5uy_k5UUl0lmrrfrjMpsT0CoMpdcBz1ruAO1k"),
 ];
 pub fn mixes() -> Vec<Song> {
-    MIXES.iter().map(|m| Song { name: m.0.into(), video: String::new(), list: m.1.into() }).collect()
+    MIXES.iter().map(|m| Song { name: ours(m.0[0], m.0[1], m.0[2]).into(), video: String::new(), list: m.1.into() }).collect()
 }
 /// Which of them it is.
 pub fn mix(key: &str) -> Option<usize> {
@@ -68,7 +69,7 @@ fn id(s: &str) -> Option<String> {
 impl Song {
     /// What everyone has: the songs they gave a thumb up.
     pub fn liked() -> Song {
-        Song { name: "喜歡的音樂".into(), video: String::new(), list: "LM".into() }
+        Song { name: ours("Liked Music", "喜歡的音樂", "喜欢的音乐").into(), video: String::new(), list: "LM".into() }
     }
     /// An address, with a name in front of it if one likes.
     pub fn parse(text: &str) -> Option<Song> {

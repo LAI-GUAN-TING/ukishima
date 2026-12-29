@@ -43,12 +43,29 @@
 
 ## 安裝
 
-1. 到 [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases) 下載 `Ukishima.zip`，解壓縮到一個固定的資料夾。
-2. 執行 `start.bat`。程式沒有簽章，Windows 第一次可能會警告。
-3. 剛裝好時它浮在螢幕頂端，原本的工作列不變。要放到底部、取代工作列或接管 Win 鍵，到設定裡打開。
-4. 要關閉並恢復原本的工作列，執行 `restore.bat`。
+需要 x64 的 Windows 11。
 
-需要 x64 的 Windows 11。設定存在 `%LOCALAPPDATA%\Ukishima`。
+1. 到 [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases/latest) 下載 `Ukishima.zip`，解壓縮到一個**之後不會搬動**的資料夾。
+2. 執行 `start.bat`。程式沒有簽章，Windows 可能會顯示「Windows 已保護您的電腦」；確定檔案是從這裡下載的，再按「其他資訊」→「仍要執行」。
+3. 照歡迎畫面選外觀和位置。原本的工作列和按鍵都不會變，想換再打開。
+
+### 第一次放歌
+
+1. 用 Edge 打開 [YouTube Music](https://music.youtube.com) 並登入你的 Google 帳號。Ukishima 看不到你的密碼。
+2. 建議把它裝成應用程式：Edge 右上角「⋯」→「更多工具」→「應用程式」→「將此網站安裝為應用程式」。這樣音樂和你看的其他影片會分開。
+3. 按工具列上的 ♪，選一個歌單。第一次要等 Edge 開啟，會久一點。
+
+看不到 ♪ 的話，到設定 → 工具列 → 打開「音樂」。想看歌詞，到設定 → 首頁 → 打開「歌詞」。
+
+### 更新
+
+下載新的 zip，先執行 `restore.bat` 關閉，用新檔案覆蓋舊的，再執行 `start.bat`。設定會保留。Ukishima 不會自己檢查更新。
+
+### 移除
+
+執行 `uninstall.bat`，它會關閉程式、恢復工作列、取消開機啟動，並問你要不要連設定一起刪。完成後刪掉整個資料夾。裝過 Edge 擴充功能的話，再到 `edge://extensions` 移除。
+
+只想暫時關掉，執行 `restore.bat`。設定存在 `%LOCALAPPDATA%\Ukishima`。
 
 ### 自己編譯
 
@@ -83,6 +100,12 @@ Ukishima ("floating island") is a floating bar for Windows 11, written in Rust. 
 
 The network is limited to a fixed list of addresses, there is no telemetry and no updater, what is stored about you is encrypted with DPAPI, and everything that takes keys or reads notifications and the clipboard is off until you switch it on. There is a song panel for YouTube Music with a sleep timer, and an optional Edge extension that changes playlists in the window that is already open.
 
-Many of the added texts are only in Traditional Chinese for now. Try it with `ukishima.exe --try`, which leaves your taskbar alone.
+**Install.** Get `Ukishima.zip` from [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases/latest), unpack it into a folder that stays where it is, and run `start.bat`. Your taskbar and keys stay as they are until you change that in the settings. The file is not signed, so Windows may warn about it.
+
+**Music.** Sign in to [YouTube Music](https://music.youtube.com) in Edge, best installed as an app from the menu of Edge. Then press ♪ on the bar and pick a playlist.
+
+**Remove.** Run `uninstall.bat`, then delete the folder. `restore.bat` only closes it and gives the taskbar back.
+
+The interface speaks 16 languages. What Ukishima added is in English and Chinese; the other languages show those texts in English.
 
 **Origin and licence.** Licensed under [GPL-3.0](LICENSE). Ukishima is a modified version (since 2026-12-29) of [Smooth](https://github.com/fursonek/smooth) 0.6.0, which the design and most of the code come from. It is not an official version and not affiliated with its author. [SAFE.md](SAFE.md) (in Chinese) lists what was changed.

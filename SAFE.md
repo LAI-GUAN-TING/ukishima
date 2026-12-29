@@ -1,4 +1,4 @@
-# Ukishima（浮島）1.0：安全與改動
+# Ukishima（浮島）1.1：安全與改動
 
 以 [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0（commit f8599a8）修改，2026-12-29。授權同原作：GPL-3.0。與原作者無關，不是官方版本。
 
@@ -76,3 +76,8 @@
 - 打開時會寫入 `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.ukishima.music`、`%LOCALAPPDATA%\Ukishima\edge-host.json` 和程式旁的 `ukishima-edge`。關掉時刪除前兩項；擴充功能要自己在 Edge 移除。
 - YouTube Music 暫停很久又縮到最小時，Edge 會讓頁面休眠。換歌單時會先把那個視窗在看不見的狀態下叫醒，開始播放後再縮回去。只動 YouTube Music 應用程式的視窗，不動一般的 Edge 視窗。
 - 關掉 YouTube Music 後第一次選歌：新視窗出現前，先用那塊畫面的截圖蓋住約 0.4 秒。截圖只在記憶體裡，蓋完就丟。
+
+## 1.1
+
+- 移除程式時，一併刪除 Edge 擴充功能的登記（`HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.ukishima.music`）。1.0 會漏掉。
+- 沒有新的連線，也沒有新的權限。

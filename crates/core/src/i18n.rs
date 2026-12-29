@@ -294,6 +294,14 @@ pub fn decimal_comma() -> bool {
 pub fn tr(en: &'static str) -> &'static str {
     current().texts().one.get(en).copied().unwrap_or(en)
 }
+/// A text that came with Ukishima: English, and Chinese in both ways of writing. Every other language gets the English one.
+pub fn ours<'a>(en: &'a str, tw: &'a str, cn: &'a str) -> &'a str {
+    match language_code() {
+        "zh-tw" => tw,
+        "zh-cn" => cn,
+        _ => en,
+    }
+}
 /// Whether every language other than English has this text.
 pub fn known(en: &str) -> bool {
     LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))

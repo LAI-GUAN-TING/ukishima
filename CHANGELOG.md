@@ -1,5 +1,13 @@
 # Changes
 
+## Ukishima 1.1 (2026-12-29)
+
+- The music button is on the bar from the start.
+- The welcome says what is true: nothing is taken over, and nothing goes online, until you turn it on.
+- Texts that were only in Traditional Chinese are now also in English and Simplified Chinese.
+- The speaker in the quick settings mutes, instead of turning the volume down to nothing.
+- Removing Ukishima also removes its entry for the Edge extension. `uninstall.bat` does it with a double click.
+
 ## Ukishima 1.0 (2026-12-29)
 
 First public version, based on Smooth 0.6.0. What was changed is in [SAFE.md](SAFE.md) and the [README](README.md).

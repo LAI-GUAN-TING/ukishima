@@ -4,7 +4,7 @@ use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
-use smooth_core::i18n::{plural, tr};
+use smooth_core::i18n::{ours, plural, tr};
 use smooth_core::release::Version;
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
@@ -190,7 +190,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
-        Island::Music => "音樂",
+        Island::Music => tr("Music"),
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
@@ -249,15 +249,24 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            // four choices share the row, so the English ones have to be short
+            let covered = match tr("When in the way") {
+                "When in the way" => "In the way",
+                other => other,
+            };
             l.pick(
                 tr("Hide by itself"),
                 tr("Touch the screen edge to bring it back"),
-                picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, "視窗放大時" => Hide::Maximized, tr("Always") => Hide::Always),
+                picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, covered => Hide::Covered, ours("Maximised", "視窗放大時", "窗口最大化时") => Hide::Maximized, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
                 Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
-                Hide::Maximized => l.note("平常一直顯示；有視窗最大化或全螢幕時才收起來，滑鼠碰到螢幕邊緣會再出現。"),
+                Hide::Maximized => l.note(ours(
+                    "Always there, except while a window is maximised or in full screen. Touch the edge of the screen and it comes back.",
+                    "平常一直顯示；有視窗最大化或全螢幕時才收起來，滑鼠碰到螢幕邊緣會再出現。",
+                    "平常一直显示；有窗口最大化或全屏时才收起来，鼠标碰到屏幕边缘会再出现。",
+                )),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             l.section(tr("Islands"));
@@ -297,7 +306,12 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
-            l.toggle("指著縮圖時預覽整個視窗", "滑鼠移開就恢復", cfg.bar.peek, |c| c.bar.peek ^= true);
+            l.toggle(
+                ours("Show the window while pointing at its picture", "指著縮圖時預覽整個視窗", "指着缩略图时预览整个窗口"),
+                ours("It goes back when the pointer leaves", "滑鼠移開就恢復", "鼠标移开就恢复"),
+                cfg.bar.peek,
+                |c| c.bar.peek ^= true,
+            );
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
@@ -306,16 +320,53 @@ fn rows(l: &mut List, p: Page) {
         Page::Home => {
             l.section(tr("What the pill opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
-            l.toggle("只顯示音樂", "不顯示 Netflix 和一般 YouTube 影片", cfg.home.only_music, |c| c.home.only_music ^= true);
+            l.toggle(
+                ours("Only music", "只顯示音樂", "只显示音乐"),
+                ours("Leaves out Netflix and ordinary YouTube videos", "不顯示 Netflix 和一般 YouTube 影片", "不显示 Netflix 和一般 YouTube 视频"),
+                cfg.home.only_music,
+                |c| c.home.only_music ^= true,
+            );
             if cfg.home.edge {
-                l.toggle("在同一個視窗換歌單", if st.edge { "已和 Edge 的擴充功能連上" } else { "Edge 沒有開著，或擴充功能還沒載入" }, true, |c| c.home.edge = false);
+                l.toggle(
+                    ours("Change playlists in the same window", "在同一個視窗換歌單", "在同一个窗口换歌单"),
+                    if st.edge {
+                        ours("Connected to the extension in Edge", "已和 Edge 的擴充功能連上", "已和 Edge 的扩展连上")
+                    } else {
+                        ours("Edge is not running, or the extension is not loaded yet", "Edge 沒有開著，或擴充功能還沒載入", "Edge 没有打开，或扩展还没加载")
+                    },
+                    true,
+                    |c| c.home.edge = false,
+                );
             }
             if !cfg.home.edge || !st.edge {
-                l.button("Edge 擴充功能", "換歌單時不再開新視窗。開啟資料夾後，把 ukishima-edge 載入 Edge", "開啟資料夾", Act::EdgeSetup);
+                l.button(
+                    ours("Extension for Edge", "Edge 擴充功能", "Edge 扩展"),
+                    ours(
+                        "Changes playlists without a new window. Load the folder ukishima-edge into Edge",
+                        "換歌單時不再開新視窗。開啟資料夾後，把 ukishima-edge 載入 Edge",
+                        "换歌单时不再开新窗口。打开文件夹后，把 ukishima-edge 加载到 Edge",
+                    ),
+                    tr("Open folder"),
+                    Act::EdgeSetup,
+                );
             }
-            l.toggle("歌詞", "把歌名、歌手和長度送到 lrclib.net 查詢。瀏覽器裡只有開著 YouTube Music 時才查", cfg.home.lyrics, |c| c.home.lyrics ^= true);
+            l.toggle(
+                ours("Lyrics", "歌詞", "歌词"),
+                ours(
+                    "Sends title, artist and length to lrclib.net. In a browser only while YouTube Music is open",
+                    "把歌名、歌手和長度送到 lrclib.net 查詢。瀏覽器裡只有開著 YouTube Music 時才查",
+                    "把歌名、歌手和长度发送到 lrclib.net 查询。浏览器里只有打开 YouTube Music 时才查",
+                ),
+                cfg.home.lyrics,
+                |c| c.home.lyrics ^= true,
+            );
             if cfg.home.lyrics {
-                l.toggle("工具列顯示歌詞", "唱到的那一句會取代歌手名稱", cfg.home.sung, |c| c.home.sung ^= true);
+                l.toggle(
+                    ours("Lyrics on the bar", "工具列顯示歌詞", "工具栏显示歌词"),
+                    ours("The line being sung takes the place of the artist", "唱到的那一句會取代歌手名稱", "唱到的那一句会取代歌手名称"),
+                    cfg.home.sung,
+                    |c| c.home.sung ^= true,
+                );
             }
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
@@ -346,7 +397,12 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
-            l.toggle("電源與藍牙", "接上電源、電量不足、耳機連線時，在膠囊顯示幾秒", cfg.alerts.events, |c| c.alerts.events ^= true);
+            l.toggle(
+                ours("Power and Bluetooth", "電源與藍牙", "电源与蓝牙"),
+                ours("The pill tells for a moment about the charger, a low battery and headphones", "接上電源、電量不足、耳機連線時，在膠囊顯示幾秒", "接上电源、电量不足、耳机连接时，在胶囊显示几秒"),
+                cfg.alerts.events,
+                |c| c.alerts.events ^= true,
+            );
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),
@@ -410,7 +466,14 @@ fn rows(l: &mut List, p: Page) {
             }
             let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
                 (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
-                (true, _, true) => (Claude::App, "讀桌面版的紀錄。數字太舊時，點一下系統匣的 Claude 圖示"),
+                (true, _, true) => (
+                    Claude::App,
+                    ours(
+                        "Reads the records of the desktop app. If the numbers are old, click the tray icon of Claude",
+                        "讀桌面版的紀錄。數字太舊時，點一下系統匣的 Claude 圖示",
+                        "读取桌面版的记录。数字太旧时，点一下系统托盘的 Claude 图标",
+                    ),
+                ),
                 (false, _, true) => (Claude::Off, tr("Nothing is read")),
                 _ => (Claude::Off, tr("Reads your limits from Claude Code, never your account")),
             };
@@ -428,14 +491,17 @@ fn rows(l: &mut List, p: Page) {
                 let gone = s.clone();
                 l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai.sources.retain(|x| *x != gone))));
             }
-            l.field(tr("Something else"), "這台電腦上的 JSON 檔", Field::Limits, "C:\\…\\limits.json");
+            l.field(tr("Something else"), ours("A JSON file on this PC", "這台電腦上的 JSON 檔", "这台电脑上的 JSON 文件"), Field::Limits, "C:\\…\\limits.json");
             l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
             if !st.accounts.is_empty() {
                 l.section(tr("Accounts"));
                 for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
                     let of = p.bar(cfg.ai.number, utc(st));
-                    let used =
-                        of.iter().map(|w| if of.len() > 1 { format!("{} {}", super::widgets::window_name(w), limit(&cfg.ai, w.used)) } else { limit(&cfg.ai, w.used) }).collect::<Vec<_>>().join("、");
+                    let used = of
+                        .iter()
+                        .map(|w| if of.len() > 1 { format!("{} {}", super::widgets::window_name(w), limit(&cfg.ai, w.used)) } else { limit(&cfg.ai, w.used) })
+                        .collect::<Vec<_>>()
+                        .join(ours(", ", "、", "、"));
                     let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
                     let to = |s: Seat| -> Change {
                         let id = p.id.clone();
@@ -456,7 +522,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(
                 tr("Which limit"),
                 "",
-                picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week, "都顯示" => Number::Both),
+                picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week, ours("Both", "都顯示", "都显示") => Number::Both),
             );
             let on = cfg.bar.order.contains(&Island::Ai);
             l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
@@ -470,7 +536,16 @@ fn rows(l: &mut List, p: Page) {
                 None => {
                     l.field(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), Field::Town, tr("Search for a town"));
                     if st.towns.is_empty() {
-                        l.button("目前位置", "由 Windows 定位，模糊到約 11 公里才查天氣", "使用", Act::Town(smooth_core::feeds::Town::here()));
+                        l.button(
+                            ours("Current location", "目前位置", "当前位置"),
+                            ours(
+                                "Windows finds it. It is blurred to about 11 km before the weather is asked for",
+                                "由 Windows 定位，模糊到約 11 公里才查天氣",
+                                "由 Windows 定位，模糊到约 11 公里才查天气",
+                            ),
+                            ours("Use", "使用", "使用"),
+                            Act::Town(smooth_core::feeds::Town::here()),
+                        );
                     }
                     for t in st.towns.iter().take(6) {
                         l.button(&t.name, &t.region, tr("Choose"), Act::Town(t.clone()));
@@ -491,21 +566,30 @@ fn rows(l: &mut List, p: Page) {
                     })),
                 );
             }
-            l.field(tr("Add a calendar"), "Google 日曆的「iCal 格式的私人網址」", Field::Calendar, "https://calendar.google.com/calendar/ical/…");
+            l.field(
+                tr("Add a calendar"),
+                ours("The secret address in iCal format of a Google Calendar", "Google 日曆的「iCal 格式的私人網址」", "Google 日历的“iCal 格式的私人网址”"),
+                Field::Calendar,
+                "https://calendar.google.com/calendar/ical/…",
+            );
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
         Page::Privacy => {
-            l.section("安全");
-            l.note("沒有帳號、追蹤和自動更新。剪貼簿清單、行事曆網址和行事曆內容，都用 Windows 替這個使用者加密後才存檔；剪貼簿裡的圖片除外。電腦重新開機後，沒有釘選的剪貼簿內容會清空。");
+            l.section(ours("Security", "安全", "安全"));
+            l.note(ours("No account, no tracking and no updater. What you copied and your calendars are encrypted by Windows for this user before they are saved, except for copied pictures. After a restart of the PC, copies that are not pinned are cleared.", "沒有帳號、追蹤和自動更新。剪貼簿清單、行事曆網址和行事曆內容，都用 Windows 替這個使用者加密後才存檔；剪貼簿裡的圖片除外。電腦重新開機後，沒有釘選的剪貼簿內容會清空。", "没有账号、跟踪和自动更新。剪贴板列表、日历网址和日历内容，都用 Windows 为这个用户加密后才保存；剪贴板里的图片除外。电脑重启后，没有固定的剪贴板内容会清空。"));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note("只能連這幾個地方，而且你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、Google 日曆的 iCal 網址、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。");
+            l.note(ours("It can reach only these places, and only once you set them up: Open-Meteo (weather), public activity on github.com, the iCal address of Google Calendar, lrclib.net (lyrics) and the oembed page of youtube.com (names of playlists). Any other address is refused before connecting. Web searches go to your browser.", "只能連這幾個地方，而且你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、Google 日曆的 iCal 網址、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。", "只能连接这几个地方，而且设置后才会连接：Open-Meteo（天气）、github.com 的公开活动页、Google 日历的 iCal 网址、lrclib.net（歌词）、youtube.com 的 oembed（歌单名称）。其他网址在连接前就会被拦下。网页搜索会交给你的浏览器。"));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
             l.section(smooth_core::APP);
-            l.row(&format!("{} {}", tr("Version"), Version::own()), "以 fursonek/smooth 0.6.0 修改，沒有自動更新", 0.0);
+            l.row(
+                &format!("{} {}", tr("Version"), Version::own()),
+                ours("A modified version of Smooth 0.6.0. There is no automatic update", "Smooth 0.6.0 的修改版，沒有自動更新", "Smooth 0.6.0 的修改版，没有自动更新"),
+                0.0,
+            );
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }

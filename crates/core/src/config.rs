@@ -359,7 +359,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Top,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Memory, Cpu, Status, Pill, Music, Apps],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,

@@ -5,7 +5,7 @@ use crate::ui::*;
 use smooth_core::color::Color;
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
-use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
+use smooth_core::i18n::{capital, ours, plural, span, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player};
@@ -124,7 +124,7 @@ fn stage(ui: &mut Ui, r: Rect) {
         sleeve(ui, key, name, a.cut_left(a.h), 14.0);
         a.cut_left(14.0);
         ui.text(if name.is_empty() { "YouTube Music" } else { name }, rect(a.x, a.y + 14.0, a.w, 24.0), 17.0, 600, white);
-        ui.text("正在準備音樂…", rect(a.x, a.y + 40.0, a.w, 18.0), 12.5, 400, soft);
+        ui.text(ours("Getting the music ready…", "正在準備音樂…", "正在准备音乐…"), rect(a.x, a.y + 40.0, a.w, 18.0), 12.5, 400, soft);
         // Nothing tells how far it is. It slows down the longer it takes, and never gets there by itself.
         let v = 1.0 - (-since.elapsed().as_secs_f32() / 3.0).exp();
         let bar = rect(a.x, a.y + 72.0, a.w - 4.0, 4.0);
@@ -144,7 +144,7 @@ fn stage(ui: &mut Ui, r: Rect) {
         let text = if now.is_empty() { "♪" } else { now };
         ui.out.sprites.push(Sprite { key: format!("line:{n}"), r: rect(at.x, at.y + 8.0, at.w, 25.0), draw: Drawn::Line(text.into(), 1.0), magnify: false });
     } else if st.cfg.home.lyrics && t.now() > 6.0 {
-        ui.text("這首歌沒有同步歌詞", rect(at.x, at.y + 9.0, at.w, 22.0), 12.0, 400, Color::WHITE.alpha(0.5));
+        ui.text(ours("No synced lyrics for this song", "這首歌沒有同步歌詞", "这首歌没有同步歌词"), rect(at.x, at.y + 9.0, at.w, 22.0), 12.0, 400, Color::WHITE.alpha(0.5));
     }
     let cover = a.cut_left(a.h);
     match &st.cover {
@@ -190,10 +190,10 @@ fn songs(ui: &mut Ui, mut a: Rect) {
     let tint = music_color(st);
     ui.p.fill_gradient(ui.p.area(), 24.0, &[(0.0, tint.alpha(0.2)), (1.0, tint.alpha(0.04))], false);
     let mut head = rect(a.x, a.y, a.w, 24.0);
-    title(ui, &mut a, "選歌", "");
+    title(ui, &mut a, ours("Songs", "選歌", "选歌"), "");
     if st.track.is_some() {
         let left = st.sleep.map(|s| s.0.saturating_duration_since(std::time::Instant::now()).as_secs().div_ceil(60));
-        let label = left.map_or(String::new(), |m| format!("{m} 分後停止"));
+        let label = left.map_or(String::new(), |m| ours("{} min left", "{} 分後停止", "{} 分后停止").replace("{}", &m.to_string()));
         let w = if label.is_empty() { 0.0 } else { ui.p.measure(&label, 12.0, 600) + 6.0 };
         let b = rect(head.right() - 28.0 - w, head.y - 2.0, 28.0 + w, 28.0);
         if left.is_some() {
@@ -202,7 +202,8 @@ fn songs(ui: &mut Ui, mut a: Rect) {
         let col = if left.is_some() { c.text } else { c.dim };
         ui.p.icon(g::MOON, rect(b.x, b.y, 28.0, 28.0), 13.0, col);
         ui.text(&label, rect(b.x + 26.0, b.y, w, 28.0), 12.0, 600, col);
-        ui.spot(b, "睡眠定時", 14.0, Act::Sleep).tip = Some("睡眠定時：15、30、60 分鐘後，慢慢變小聲再停止".into());
+        ui.spot(b, ours("Sleep timer", "睡眠定時", "睡眠定时"), 14.0, Act::Sleep).tip =
+            Some(ours("Sleep timer: fades out and stops after 15, 30 or 60 minutes", "睡眠定時：15、30、60 分鐘後，慢慢變小聲再停止", "睡眠定时：15、30、60 分钟后，慢慢变小声再停止").into());
         head.w = b.x - head.x - 8.0;
     }
     // Long enough for a steady hand.
@@ -220,9 +221,9 @@ fn songs(ui: &mut Ui, mut a: Rect) {
     let mut foot = a.cut_bottom(38.0);
     let page = foot.cut_right(38.0);
     ui.p.fill(page, 12.0, c.card);
-    ui.icon_button(page, g::SEARCH, "在 YouTube Music 搜尋", Act::Music);
+    ui.icon_button(page, g::SEARCH, ours("Search in YouTube Music", "在 YouTube Music 搜尋", "在 YouTube Music 搜索"), Act::Music);
     foot.cut_right(8.0);
-    ui.field(foot, Field::Song, "貼上歌單或歌曲的連結", Some(g::ADD), 13.0);
+    ui.field(foot, Field::Song, ours("Paste a link to a playlist or song", "貼上歌單或歌曲的連結", "粘贴歌单或歌曲的链接"), Some(g::ADD), 13.0);
     a.cut_bottom(4.0);
     let liked = Song::liked();
     for (i, s) in std::iter::once(&liked).chain(&st.cfg.home.songs).enumerate() {
@@ -525,7 +526,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         // The Claude app writes its limits down only for a while after its own icon was used. This is that click, made for the user.
         let claude = st.tray.iter().position(|t| t.pin_key.starts_with("app:claude:") || t.tip.starts_with("Claude"));
         if let Some(i) = claude.filter(|_| p.id == "claude") {
-            ui.icon_button(h.cut_right(24.0).center(24.0, 24.0), g::REFRESH, "打開 Claude 的選單來更新", Act::TrayMenu(i));
+            ui.icon_button(h.cut_right(24.0).center(24.0, 24.0), g::REFRESH, ours("Open the menu of Claude to update", "打開 Claude 的選單來更新", "打开 Claude 的菜单来更新"), Act::TrayMenu(i));
             h.cut_right(4.0);
         }
         let old = tr("Last seen {} ago").replace("{}", &span(now - p.seen));
@@ -547,7 +548,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         ui.right(&if lost { "—".into() } else { percent(shown) }, t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
         let left = w.resets_at - now;
         let when = match left {
-            _ if lost => "資料太舊".into(),
+            _ if lost => ours("Too old", "資料太舊", "数据太旧").into(),
             _ if w.resets_at == 0 => String::new(),
             1.. => tr("resets in {}").replace("{}", &span(left)),
             _ => tr("just reset").into(),

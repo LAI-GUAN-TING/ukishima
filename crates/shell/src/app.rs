@@ -13,7 +13,7 @@ use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{ours, tr};
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::songs::Song;
 use smooth_core::stash::StashKind;
@@ -1141,7 +1141,10 @@ impl App {
         if let Some(h) = page {
             wins::activate(h);
         }
-        self.say("YouTube Music 沒有自己開始播放", "在視窗裡按一下播放就可以");
+        self.say(
+            ours("YouTube Music did not start by itself", "YouTube Music 沒有自己開始播放", "YouTube Music 没有自己开始播放"),
+            ours("Press play in its window", "在視窗裡按一下播放就可以", "在窗口里按一下播放就可以"),
+        );
     }
     /// Open a page of YouTube Music: something to play out of sight, or the page itself in a small window next to the bar.
     pub fn open_song(&mut self, url: String, play: Option<(String, String)>) {
@@ -1328,7 +1331,10 @@ impl App {
                 if let Some(h) = h {
                     self.beside_bar(h);
                     wins::activate(h);
-                    self.say("YouTube Music 沒有自己開始播放", "在視窗裡按一下播放就可以");
+                    self.say(
+                        ours("YouTube Music did not start by itself", "YouTube Music 沒有自己開始播放", "YouTube Music 没有自己开始播放"),
+                        ours("Press play in its window", "在視窗裡按一下播放就可以", "在窗口里按一下播放就可以"),
+                    );
                 }
                 return;
             }
@@ -1637,7 +1643,14 @@ impl App {
                         c.weather.town = None;
                     }
                 });
-                self.say("抓不到目前位置", "請到 Windows 設定 → 隱私權與安全性 → 位置，開啟定位服務和桌面應用程式的位置權限，或改用搜尋城市");
+                self.say(
+                    ours("Your location is not available", "抓不到目前位置", "获取不到当前位置"),
+                    ours(
+                        "Allow it for desktop apps in Windows settings, Privacy & security, Location, or search for a town",
+                        "請到 Windows 設定 → 隱私權與安全性 → 位置，開啟定位服務和桌面應用程式的位置權限，或改用搜尋城市",
+                        "请到 Windows 设置 → 隐私和安全性 → 位置，打开定位服务和桌面应用的位置权限，或改用搜索城市",
+                    ),
+                );
             }
             Msg::Towns(v) => {
                 st.towns = v;
@@ -1649,7 +1662,7 @@ impl App {
             }
             Msg::Named(s, name) => {
                 let n = st.cfg.home.songs.len();
-                let name = name.unwrap_or_else(|| format!("歌單 {}", n + 1));
+                let name = name.unwrap_or_else(|| format!("{} {}", ours("Playlist", "歌單", "歌单"), n + 1));
                 self.set(move |c| {
                     if let Some(x) = c.home.songs.iter_mut().find(|x| x.same(&s) && x.name.is_empty()) {
                         x.name = name;
@@ -2754,7 +2767,7 @@ impl App {
         let mut len = smooth_core::i18n::exact(t.total);
         if t.focus {
             let (secs, n) = self.st.focus_log.on(self.st.today());
-            len = format!("今天第 {n} 次，共 {}", smooth_core::i18n::span(secs));
+            len = ours("No. {n} today, {t} in all", "今天第 {n} 次，共 {t}", "今天第 {n} 次，共 {t}").replace("{n}", &n.to_string()).replace("{t}", &smooth_core::i18n::span(secs));
         }
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
         self.dirty |= topic::TIMER;

@@ -3,7 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{ours, tr};
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::stash::StashKind;
@@ -104,7 +104,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Song(n) => {
             let Some(s) = st.cfg.home.songs.get(*n) else { return vec![] };
-            vec![i(g::PLAY, tr("Play"), Act::Play(s.clone())), i(g::COPY, "複製連結", Act::Copy(s.address())), None, bad(g::DELETE, "從面板移除", Act::SongDelete(*n))]
+            vec![
+                i(g::PLAY, tr("Play"), Act::Play(s.clone())),
+                i(g::COPY, ours("Copy link", "複製連結", "复制链接"), Act::Copy(s.address())),
+                None,
+                bad(g::DELETE, ours("Remove from the panel", "從面板移除", "从面板移除"), Act::SongDelete(*n)),
+            ]
         }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
@@ -147,7 +152,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 _ => vec![],
             };
             if !files.is_empty() && st.apps.iter().any(|a| a.name == "LocalSend") {
-                v.push(i(g::CAST, "用 LocalSend 傳到手機", Act::Phone(files)));
+                v.push(i(g::CAST, ours("Send to a phone with LocalSend", "用 LocalSend 傳到手機", "用 LocalSend 传到手机"), Act::Phone(files)));
             }
             match &x.kind {
                 StashKind::Files(f) => {

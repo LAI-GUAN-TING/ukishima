@@ -196,6 +196,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let button = volume.cut_right(38.0);
     volume.cut_right(6.0);
     ui.slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
+    // The speaker looks like a button, so it is one, and does not turn the sound down to nothing.
+    let mute = rect(volume.x, volume.y, volume.h, volume.h);
+    ui.spot(mute, if st.sound.muted { tr("Unmute") } else { tr("Mute") }, volume.h / 2.0, Act::Mute).role = Role::Toggle(st.sound.muted);
     a.cut_top(10.0);
 
     let label = tr("Volume mixer");
