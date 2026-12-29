@@ -405,6 +405,20 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 }
 
+/// How a line of lyrics fits: smaller at first, then in two lines where there is room for them. Whether it is wrapped comes second.
+pub fn line_size(p: &Painter, t: &str, w: f32, h: f32) -> (f32, bool) {
+    let one = (LINE * w / p.measure(t, LINE, 600).max(1.0)).min(LINE);
+    if one >= SMALL {
+        return (one, false);
+    }
+    let mut size = 15.0;
+    while size > 9.0 && p.height(t, size, 600, w) > h {
+        size -= 0.5;
+    }
+    (size, true)
+}
+const LINE: f32 = 17.0;
+const SMALL: f32 = 13.0;
 pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.fill(r, r.h * 0.26, c.track);
     let l: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
@@ -416,7 +430,10 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        Drawn::Line(t, _) => p.text(t, r, Ui::style(17.0, 600, Color::WHITE, Align::Left)),
+        Drawn::Line(t, _) => {
+            let (size, wrap) = line_size(p, t, r.w, r.h);
+            p.text(t, r, TextStyle { wrap, ..Ui::style(size, 600, Color::WHITE, Align::Left) });
+        }
         Drawn::Tag(glyph, word, n, col) => {
             if word.is_empty() {
                 p.icon(*glyph, r, 17.0, *col);

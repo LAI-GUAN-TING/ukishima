@@ -153,7 +153,7 @@ fn stage(ui: &mut Ui, r: Rect) {
     let at = if st.cfg.home.lyrics { a.cut_bottom(32.0) } else { rect(a.x, a.y, 0.0, 0.0) };
     if let Some((n, now, _)) = super::home::lyrics(st) {
         let text = if now.is_empty() { "♪" } else { now };
-        ui.out.sprites.push(Sprite { key: format!("line:{n}"), r: rect(at.x, at.y + 8.0, at.w, 25.0), draw: Drawn::Line(text.into(), 1.0), magnify: false });
+        ui.out.sprites.push(Sprite { key: format!("line:{n}"), r: rect(at.x, at.y + 2.0, at.w, 34.0), draw: Drawn::Line(text.into(), 1.0), magnify: false });
     } else if st.cfg.home.lyrics && t.now() > 6.0 {
         ui.text(ours("No synced lyrics for this song", "這首歌沒有同步歌詞", "这首歌没有同步歌词"), rect(at.x, at.y + 9.0, at.w, 22.0), 12.0, 400, Color::WHITE.alpha(0.5));
     }

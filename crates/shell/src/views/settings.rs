@@ -444,11 +444,6 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Search => {
             l.section(tr("Search"));
-            l.pick(
-                tr("Search the web with"),
-                "",
-                picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
-            );
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
@@ -468,12 +463,6 @@ fn rows(l: &mut List, p: Page) {
                 ours("The pill tells for a moment about the charger, a low battery and headphones", "接上電源、電量不足、耳機連線時，在膠囊顯示幾秒", "接上电源、电量不足、耳机连接时，在胶囊显示几秒"),
                 cfg.alerts.events,
                 |c| c.alerts.events ^= true,
-            );
-            l.section("T3 Code");
-            l.pick(
-                tr("Agents"),
-                if st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
-                picks!(cfg.alerts.agents, alerts.agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
             );
             l.section(tr("From other programs"));
             for id in &cfg.alerts.muted {
@@ -521,15 +510,6 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Ai => {
             l.section(tr("Where the numbers come from"));
-            match st.found.t3 {
-                Some(n) => {
-                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits"));
-                    l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
-                }
-                None => {
-                    l.row("T3 Code", tr("Not on this PC. It knows the limits of all accounts you use in it"), 0.0);
-                }
-            }
             let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
                 (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
                 (true, _, true) => (
@@ -646,7 +626,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(ours("No account and no tracking, and nothing is installed by itself. What you copied and your calendars are encrypted by Windows for this user before they are saved, except for copied pictures. After a restart of the PC, copies that are not pinned are cleared.", "沒有帳號和追蹤，也不會自己安裝任何東西。剪貼簿清單、行事曆網址和行事曆內容，都用 Windows 替這個使用者加密後才存檔；剪貼簿裡的圖片除外。電腦重新開機後，沒有釘選的剪貼簿內容會清空。", "没有账号和跟踪，也不会自己安装任何东西。剪贴板列表、日历网址和日历内容，都用 Windows 为这个用户加密后才保存；剪贴板里的图片除外。电脑重启后，没有固定的剪贴板内容会清空。"));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(ours("It can reach only these places, and only once you set them up: Open-Meteo (weather), public activity on github.com, the iCal address of Google Calendar, lrclib.net (lyrics), the oembed page of youtube.com (names of playlists) and the newest release of Ukishima on github.com. Any other address is refused before connecting. Web searches go to your browser.", "只能連這幾個地方，而且你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、Google 日曆的 iCal 網址、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）、github.com 上 Ukishima 的新版本。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。", "只能连接这几个地方，而且设置后才会连接：Open-Meteo（天气）、github.com 的公开活动页、Google 日历的 iCal 网址、lrclib.net（歌词）、youtube.com 的 oembed（歌单名称）、github.com 上 Ukishima 的新版本。其他网址在连接前就会被拦下。网页搜索会交给你的浏览器。"));
+            l.note(ours("It can reach only these places, and all but the last only once you set them up: Open-Meteo (weather), public activity on github.com, the iCal address of Google Calendar, lrclib.net (lyrics), the oembed page of youtube.com (names of playlists) and the newest release of Ukishima on github.com. Any other address is refused before connecting. Web searches go to your browser.", "只能連這幾個地方。除了最後一個，都是你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、Google 日曆的 iCal 網址、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）、github.com 上 Ukishima 的新版本。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。", "只能连接这几个地方。除了最后一个，都是设置后才会连接：Open-Meteo（天气）、github.com 的公开活动页、Google 日历的 iCal 网址、lrclib.net（歌词）、youtube.com 的 oembed（歌单名称）、github.com 上 Ukishima 的新版本。其他网址在连接前就会被拦下。网页搜索会交给你的浏览器。"));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

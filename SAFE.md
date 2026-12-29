@@ -7,26 +7,29 @@
 | 項目 | 原版 | 這個版本 |
 |---|---|---|
 | 連網 | 任何 https 網址 | 只有下面幾個，其他在連線前就擋下；不跟隨轉址（下載更新時除外）、不送 cookie、不登入（`crates/core/src/allow.rs`） |
-| 更新 | 每 6 小時詢問 GitHub，核對 GitHub 提供的雜湊值後替換程式 | 檢查預設關，每天一次。按下「立即更新」才下載，而且只收有這個專案簽章的檔案 |
+| 更新 | 每 6 小時詢問 GitHub，核對 GitHub 提供的雜湊值後替換程式 | 每天檢查一次，可以關掉。按下「立即更新」才下載，而且只收有這個專案簽章的檔案 |
 | 行事曆 | 任何 .ics 網址，明文存檔 | 只收 Google 日曆；網址和內容加密後才存檔 |
 | 剪貼簿清單 | 明文存檔 | 加密後才存檔（圖片除外，因為要能拖出去用） |
 | 剪貼簿保留多久 | 一直留著（文字 150 筆、圖片 60 張） | 數量相同，但重新開機後清空，釘選的除外 |
 | 天氣座標 | 小數三位 | 小數兩位（約一公里） |
 | 自動定位 | 沒有 | 可選。由 Windows 定位並徵求同意，模糊到約 11 公里才送出，座標不寫進檔案（`crates/platform/src/place.rs`） |
 | AI 用量來源 | 檔案或網址 | 只收這台電腦上的檔案 |
-| Win 鍵、Alt+Tab、音量鍵、Win+V、通知、驗證碼、截圖、剪貼簿、取代工作列 | 預設開 | 預設關 |
+| Win 鍵、Alt+Tab、音量鍵、Win+V、通知、驗證碼、截圖、剪貼簿、取代工作列 | 預設開 | 預設關；歡迎畫面的「一次設定好」列出內容，按下才一起打開 |
+| T3 Code、DuckDuckGo、Bing、Brave 搜尋 | 有 | 拿掉，搜尋網頁用 Google |
 
 加密用的是 Windows 的 DPAPI：檔案被複製到別處或被別的使用者拿到時打不開。它擋不住以你的身分執行的惡意程式。
 
 另外修了一個原版的問題：列的視窗若被別的程式縮到最小，現在會自己恢復，不會整條不見。
 
-## 能連的地方（設定了才會連）
+## 能連的地方
+
+除了每天檢查新版，其他都是你設定了才會連。
 
 - `api.open-meteo.com/v1/forecast`、`geocoding-api.open-meteo.com/v1/search`：天氣。對方看得到你的 IP、搜尋的地名和城鎮座標。
 - `github.com/users/<名稱>/contributions`：公開的活動格子。不需要密碼或金鑰。
 - `calendar.google.com/calendar/ical/….ics`：Google 日曆，只能讀，不能改。
-- `lrclib.net/api/get`、`/api/search`：歌詞，預設關。送出歌名、歌手和長度，對方看得到你的 IP。瀏覽器裡播的東西，只有開著 YouTube Music 視窗時才會查。
-- `api.github.com/repos/LAI-GUAN-TING/ukishima/releases/latest`：新版通知，預設關。每天問一次最新的版本號，不送出任何關於你的資料，對方看得到你的 IP 和目前的版本。按「現在檢查」時也會問一次。
+- `lrclib.net/api/get`、`/api/search`：歌詞，按「一次設定好」或自己打開後才會查。送出歌名、歌手和長度，對方看得到你的 IP。瀏覽器裡播的東西，只有開著 YouTube Music 視窗時才會查。
+- `api.github.com/repos/LAI-GUAN-TING/ukishima/releases/latest`：新版通知，預設開，可以在設定 → 關於關掉。每天問一次最新的版本號，不送出任何關於你的資料，對方看得到你的 IP 和目前的版本。按「現在檢查」時也會問一次。
 - `github.com/LAI-GUAN-TING/ukishima/releases/download/v…/ukishima.exe` 和 `ukishima.sig`：只有按下「立即更新」時。GitHub 會轉到 `release-assets.githubusercontent.com` 或 `objects.githubusercontent.com` 下載，這是唯一會跟隨的轉址。
 - `www.youtube.com/oembed`：貼上歌單連結、又沒有自己取名時，問它叫什麼名字。送出那個歌單或歌曲的編號。
 

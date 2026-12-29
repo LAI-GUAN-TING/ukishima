@@ -9,9 +9,9 @@
 ## 特色
 
 **安全**
-- 只能連到[固定的幾個網址](SAFE.md#能連的地方設定了才會連)，其他在連線前就擋下。沒有遙測，更新要你按下按鈕才會下載，而且只收有簽章的檔案。
+- 只能連到[固定的幾個網址](SAFE.md#能連的地方)，其他在連線前就擋下。沒有遙測，更新要你按下按鈕才會下載，而且只收有簽章的檔案。
 - 剪貼簿、行事曆和網址用 Windows DPAPI 加密後才存檔。
-- 會接管系統按鍵、讀通知或讀剪貼簿的功能，預設都是關的。
+- 會接管系統按鍵、讀通知或讀剪貼簿的功能，在歡迎畫面列清楚，你按下才會打開。
 
 完整清單和理由在 [SAFE.md](SAFE.md)。
 
@@ -47,7 +47,16 @@
 
 1. 到 [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases/latest) 下載 `Ukishima.zip`，解壓縮到一個**之後不會搬動**的資料夾。
 2. 執行 `start.bat`。程式沒有簽章，Windows 可能會顯示「Windows 已保護您的電腦」；確定檔案是從這裡下載的，再按「其他資訊」→「仍要執行」。
-3. 照歡迎畫面選外觀和位置。原本的工作列和按鍵都不會變，想換再打開。
+3. 按「一次設定好」就能用。它會：
+   - 取代工作列並移到螢幕底部，接管 Win、Alt+Tab、Win+V 和音量鍵
+   - 讀取剪貼簿、通知和訊息裡的驗證碼，內容只留在這台電腦
+   - 向 lrclib.net 查歌詞
+   - 開機時自動啟動
+
+   不想全開就按「我自己選」，這些會維持關閉。兩種都會每天問 GitHub 有沒有新版（可以關掉），也都能隨時在設定裡改。
+
+   最後一頁可以順便加上天氣、Google 日曆和 AI 額度，不需要就按「完成」。
+   通知功能需要 Windows 同意；如果沒有出現，到設定 → 通知按「開啟設定」。
 
 ### 第一次放歌
 
@@ -55,11 +64,11 @@
 2. 建議把它裝成應用程式：Edge 右上角「⋯」→「更多工具」→「應用程式」→「將此網站安裝為應用程式」。這樣音樂和你看的其他影片會分開。
 3. 按工具列上的 ♪，選一個歌單。還沒登入的話，面板上方有「登入」按鈕。第一次要等 Edge 開啟，會久一點。
 
-看不到 ♪ 的話，到設定 → 工具列 → 打開「音樂」。想看歌詞，到設定 → 首頁 → 打開「歌詞」。
+看不到 ♪ 的話，到設定 → 工具列 → 打開「音樂」。歌詞在設定 → 首頁 →「歌詞」開關。
 
 ### 更新
 
-到設定 → 關於 → 打開「自動檢查新版本」，它每天問 GitHub 一次最新的版本號。有新版時膠囊會通知，按「立即更新」就會下載、換上新版並重新啟動；設定和正在跑的計時器會保留。這個開關預設是關的，也可以隨時按「現在檢查」。
+「自動檢查新版本」（設定 → 關於）每天問 GitHub 一次最新的版本號。有新版時膠囊會通知，按「立即更新」就會下載、換上新版並重新啟動；設定和正在跑的計時器會保留。這個開關預設是開的，不想要可以關掉；也可以隨時按「現在檢查」。
 
 只收有這個專案簽章的檔案；新版開不起來會自動換回舊版。做法見 [SAFE.md](SAFE.md#更新怎麼確認是真的)。
 
@@ -112,11 +121,11 @@ Ukishima ("floating island") is a floating bar for Windows 11, written in Rust. 
 
 The network is limited to a fixed list of addresses, there is no telemetry, updates are signed and only fetched when you press the button, what is stored about you is encrypted with DPAPI, and everything that takes keys or reads notifications and the clipboard is off until you switch it on. There is a song panel for YouTube Music with a sleep timer, and an optional Edge extension that changes playlists in the window that is already open.
 
-**Install.** Get `Ukishima.zip` from [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases/latest), unpack it into a folder that stays where it is, and run `start.bat`. Your taskbar and keys stay as they are until you change that in the settings. The file is not signed, so Windows may warn about it.
+**Install.** Get `Ukishima.zip` from [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases/latest), unpack it into a folder that stays where it is, and run `start.bat`. On the welcome, "Set it all up" replaces the taskbar, takes the Windows key, Alt+Tab, Win+V and the volume keys, reads the clipboard and notifications (they stay on this PC), asks lrclib.net for lyrics, and starts with Windows. With "Let me choose" all of that stays off. Either way it asks GitHub once a day for the newest version number, which can be turned off. The last page offers weather, Google Calendar and AI limits. The file is not signed, so Windows may warn about it.
 
 **Music.** Sign in to [YouTube Music](https://music.youtube.com) in Edge, best installed as an app from the menu of Edge. Then press ♪ on the bar and pick a playlist.
 
-**Update.** Turn on "Look for new versions" under Settings → About, and press "Update now" when there is one. Only files signed with the key of this project are accepted, and the old version comes back if the new one does not start. From 1.2 or older, do it by hand once: close it with `restore.bat`, put the new files over the old ones and run `start.bat`.
+**Update.** Press "Update now" when the pill tells about a new version. "Look for new versions" can be turned off under Settings → About. Only files signed with the key of this project are accepted, and the old version comes back if the new one does not start. From 1.2 or older, do it by hand once: close it with `restore.bat`, put the new files over the old ones and run `start.bat`.
 
 **Problems.** Settings → About → Report a problem opens [GitHub Issues](https://github.com/LAI-GUAN-TING/ukishima/issues).
 

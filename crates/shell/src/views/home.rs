@@ -312,8 +312,13 @@ fn song(ui: &mut Ui, r: Rect, tint: Color) {
     if let Some((n, now, next)) = lyrics(st) {
         a.cut_top(12.0);
         let r = a.cut_top(52.0);
+        // A long one takes the place of the next as well.
+        let long = line_size(ui.p, now, r.w, 25.0).1;
         for (i, (text, bright)) in [(if now.is_empty() { "♪" } else { now }, 1.0), (next, 0.5)].into_iter().enumerate() {
-            let at = rect(r.x, r.y + i as f32 * 27.0, r.w, 25.0);
+            if long && i == 1 {
+                break;
+            }
+            let at = if long { r } else { rect(r.x, r.y + i as f32 * 27.0, r.w, 25.0) };
             ui.out.sprites.push(Sprite { key: format!("line:{}", n + i), r: at, draw: Drawn::Line(text.into(), bright), magnify: false });
         }
     }

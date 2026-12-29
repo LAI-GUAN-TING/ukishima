@@ -61,7 +61,7 @@ jobs:
         shell: cmd
         run: |
           mkdir pictures
-          for %%v in (update updating stuck about widget-music home quick settings-home settings-privacy) do for %%l in (en zh-tw) do target\release\ukishima.exe --render %%v pictures\%%v-%%l.png %%l scale=1.5 accent=#5b9bd5
+          for %%v in (welcome0 welcome1 welcome2 welcome3 bar home-long songs-long songs-first settings-ai settings-search update updating stuck about widget-music home quick settings-home settings-privacy) do for %%l in (en zh-tw) do target\release\ukishima.exe --render %%v pictures\%%v-%%l.png %%l scale=1.5 accent=#5b9bd5
       - uses: actions/upload-artifact@v4
         with:
           name: pictures

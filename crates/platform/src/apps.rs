@@ -413,6 +413,13 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
     }
 }
 
+/// Whether Start has a shortcut of this name, there or one folder further down. Quick, unlike the whole list.
+pub fn shortcut(name: &str) -> bool {
+    let Some(dir) = std::env::var_os("APPDATA").map(|d| std::path::PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs")) else { return false };
+    let file = format!("{name}.lnk");
+    dir.join(&file).exists() || std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| e.path().join(&file).exists())
+}
+
 /// Recently used documents, newest first: name and full path.
 pub fn recent(max: usize) -> Vec<(String, String)> {
     let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };

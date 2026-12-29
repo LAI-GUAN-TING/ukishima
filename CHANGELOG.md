@@ -5,7 +5,14 @@
 - When there is a new version, one press on "Update now" fetches it, puts it in place and starts it. Your settings and a running timer stay.
 - Only a file signed with the key of this project is accepted, and that key is not on GitHub. If the new version does not start, the old one
   comes back.
-- Looking for new versions is still off until you turn it on, under Settings → About. From 1.2 or older, put the new files in place by hand once more.
+- The welcome has one button that sets everything up. It says what it turns on; whoever would rather choose leaves it all off.
+- The last page of the welcome helps with weather, Google Calendar and the limits of Claude and Codex.
+- Looking for new versions is on for new installations. It can be turned off under Settings → About.
+- A long line of lyrics is no longer cut off.
+- Picking a playlist right after the start opens the app of YouTube Music, and not a window of the browser.
+- Gone: T3 Code, and search engines other than Google.
+- New installations are dark, hide the bar only while a window is maximised, and have a button for the desktop. Existing settings stay.
+- From 1.2 or older, put the new files in place by hand once more.
 
 ## Ukishima 1.2 (2026-12-29)
 

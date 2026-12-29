@@ -38,10 +38,6 @@ choice!(
     Detail { Rings, Numbers, Names }
 );
 choice!(
-    /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
-    Agents { Off, Needed, All }
-);
-choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
 );
@@ -56,7 +52,6 @@ choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
-choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -65,26 +60,6 @@ impl Size {
             Size::Normal => 1.0,
             Size::Large => 1.14,
             Size::Larger => 1.3,
-        }
-    }
-}
-
-impl Engine {
-    pub fn url(self, q: &str) -> String {
-        let base = match self {
-            Engine::Google => "https://www.google.com/search?q=",
-            Engine::DuckDuckGo => "https://duckduckgo.com/?q=",
-            Engine::Bing => "https://www.bing.com/search?q=",
-            Engine::Brave => "https://search.brave.com/search?q=",
-        };
-        format!("{base}{}", crate::search::encode(q))
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Engine::Google => "Google",
-            Engine::DuckDuckGo => "DuckDuckGo",
-            Engine::Bing => "Bing",
-            Engine::Brave => "Brave",
         }
     }
 }
@@ -162,7 +137,7 @@ pub struct General {
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
-    /// Ask GitHub once a day whether there is a new version. It had another name in Smooth, where it was on by itself.
+    /// Ask GitHub once a day whether there is a new version. Fetching it takes a press.
     pub news: bool,
 }
 
@@ -267,7 +242,6 @@ pub struct WeatherCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchCfg {
-    pub engine: Engine,
     pub files: bool,
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
@@ -281,7 +255,6 @@ pub struct Alerts {
     pub in_pill: bool,
     pub codes: bool,
     pub seconds: u32,
-    pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     /// Plugged in, running low, headphones connected: the pill tells for a moment.
@@ -307,8 +280,6 @@ pub struct Feeds {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ai {
-    /// Read what T3 Code knows.
-    pub t3: bool,
     /// Read what the Claude app and Claude Code tell.
     pub claude: bool,
     pub codex: bool,
@@ -335,18 +306,18 @@ impl Default for General {
             media_keys: false,
             clips_key: false,
             clock: Clock::Auto,
-            week_starts_monday: false,
+            week_starts_monday: true,
             welcomed: false,
-            news: false,
+            news: true,
         }
     }
 }
 impl Default for Look {
     fn default() -> Self {
         Self {
-            theme: Theme::Auto,
+            theme: Theme::Dark,
             glass: Glass::Live,
-            tint: 0.62,
+            tint: 0.48,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
@@ -360,12 +331,13 @@ impl Default for Bar {
     fn default() -> Self {
         use Island::*;
         Self {
+            // At the bottom there is still the taskbar of Windows.
             edge: Edge::Top,
-            order: vec![Memory, Cpu, Status, Pill, Music, Apps],
+            order: vec![Memory, Cpu, Status, Pill, Music, Apps, ShowDesktop],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
-            hide: Hide::Never,
+            hide: Hide::Maximized,
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
@@ -408,12 +380,12 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { files: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: false, codes: false, seconds: 6, agents: Agents::Off, shots: false, events: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: false, codes: false, seconds: 6, shots: false, events: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -424,7 +396,7 @@ impl Default for Games {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: false, claude: false, codex: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { claude: false, codex: false, sources: vec![], number: Number::Both, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -437,6 +409,26 @@ impl Ai {
     }
 }
 impl Config {
+    /// The limits of what there is on this computer, with their island.
+    pub fn show_limits(&mut self, on: bool, claude: bool, codex: bool) {
+        (self.ai.claude, self.ai.codex) = (claude && on || !claude && self.ai.claude, codex && on || !codex && self.ai.codex);
+        self.bar.order.retain(|i| *i != Island::Ai);
+        if on {
+            let at = self.bar.order.iter().position(|i| *i == Island::Apps).map_or(self.bar.order.len(), |i| i + 1);
+            self.bar.order.insert(at, Island::Ai);
+        }
+    }
+    /// Everything most people want, in one go. The welcome says what that is before it is pressed; until then all of it is off.
+    /// What needs more than a press (calendar, weather, the extension for Edge, limits of an AI) is not in it.
+    pub fn recommend(&mut self) {
+        self.bar.edge = Edge::Bottom;
+        let g = &mut self.general;
+        for on in [&mut g.replace_taskbar, &mut g.win_key, &mut g.alt_tab, &mut g.media_keys, &mut g.clips_key] {
+            *on = true;
+        }
+        (self.feeds.clipboard, self.home.stash, self.home.notifications, self.home.lyrics) = (true, true, true, true);
+        (self.alerts.in_pill, self.alerts.codes, self.alerts.shots) = (true, true, true);
+    }
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
@@ -529,11 +521,22 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_taken_over_before_somebody_says_so() {
+        let mut c = Config::default();
+        let taken =
+            |c: &Config| [c.general.replace_taskbar, c.general.win_key, c.general.alt_tab, c.general.media_keys, c.general.clips_key, c.feeds.clipboard, c.home.lyrics, c.reads_notifications()];
+        assert_eq!(taken(&c), [false; 8]);
+        c.recommend();
+        assert_eq!(taken(&c), [true; 8]);
+        assert!(c.bar.edge == Edge::Bottom && !c.ai.claude && !c.home.edge && c.weather.town.is_none());
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
     fn what_was_taken_out_stays_off() {
         let c = Config::parse(
             "[general]\nupdates = true\nwin_key = true\n[feeds]\ncalendars = [\"https://a.example/x.ics\", \"https://calendar.google.com/calendar/ical/a/basic.ics\"]\n[ai]\nsources = [\"https://a.example/x.json\"]",
         );
-        assert!(!c.general.news && c.general.win_key);
+        assert!(c.general.win_key);
         assert_eq!(c.feeds.calendars, ["https://calendar.google.com/calendar/ical/a/basic.ics"]);
         assert!(c.ai.sources.is_empty());
         let d = Config::default();
@@ -547,8 +550,7 @@ mod tests {
         c.bar.pins = Some(vec!["a".into()]);
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
-        assert!(!c.bar.order.contains(&Island::ShowDesktop));
-        c.bar.order.push(Island::ShowDesktop);
+        c.bar.order.push(Island::Disk);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
@@ -581,7 +583,7 @@ mod tests {
     #[test]
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
-        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
+        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.48, "Ola", Size::Normal));
         for must in [Island::Pill, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
