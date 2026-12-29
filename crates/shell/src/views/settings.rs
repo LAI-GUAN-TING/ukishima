@@ -496,7 +496,7 @@ fn rows(l: &mut List, p: Page) {
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
         Page::Privacy => {
-            l.section("安全版");
+            l.section("安全");
             l.note("沒有帳號、追蹤和自動更新。剪貼簿清單、行事曆網址和行事曆內容，都用 Windows 替這個使用者加密後才存檔；剪貼簿裡的圖片除外。電腦重新開機後，沒有釘選的剪貼簿內容會清空。");
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
@@ -505,7 +505,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::About => {
             l.section(smooth_core::APP);
-            l.row(&format!("{} {}（安全版 19）", tr("Version"), Version::own()), "以 fursonek/smooth 0.6.0 修改，沒有自動更新", 0.0);
+            l.row(&format!("{} {}", tr("Version"), Version::own()), "以 fursonek/smooth 0.6.0 修改，沒有自動更新", 0.0);
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }

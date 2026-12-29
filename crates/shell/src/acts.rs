@@ -703,7 +703,7 @@ impl App {
                 if from.starts_with("http://") {
                     self.say(tr("Only addresses that start with https:// work"), "");
                 } else if from.starts_with("https://") {
-                    self.say("安全版只讀這台電腦上的檔案", "");
+                    self.say("只能讀這台電腦上的檔案", "");
                 } else if std::path::Path::new(&from).is_file() {
                     clear(self);
                     self.set_field(None);

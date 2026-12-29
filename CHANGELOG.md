@@ -1,6 +1,6 @@
 # Changes
 
-## Ukishima 安全版 19 (2026-12-29)
+## Ukishima 1.0 (2026-12-29)
 
 First public version, based on Smooth 0.6.0. What was changed is in [SAFE.md](SAFE.md) and the [README](README.md).
 
