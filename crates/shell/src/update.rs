@@ -108,13 +108,13 @@ fn replace(exe: &Path, bytes: &[u8], s: &Signed, trial: bool) -> Result<(), Stri
     }
     make_room(&old, Duration::from_secs(30));
     // Windows lets a program that is running be renamed, but not overwritten.
-    let swapped = std::fs::rename(exe, &old).and_then(|_| std::fs::rename(&new, exe).inspect_err(|_| drop(std::fs::rename(&old, exe))));
+    let swapped = rename(exe, &old).and_then(|_| rename(&new, exe).inspect_err(|_| put_back(&old, exe)));
     swapped.map_err(|e| format!("{} {e}", tr("Ukishima cannot change its own file:")))?;
     let mut c = Command::new(&old);
     c.args(["--handover", &std::process::id().to_string(), &s.version]).args(trial.then_some("--try"));
     c.creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn().map(drop).map_err(|e| {
-        let _ = std::fs::rename(exe, &new);
-        let _ = std::fs::rename(&old, exe);
+        let _ = rename(exe, &new);
+        put_back(&old, exe);
         e.to_string()
     })
 }
@@ -123,6 +123,22 @@ fn make_room(old: &Path, time: Duration) {
     let since = Instant::now();
     while std::fs::remove_file(old).is_err() && old.exists() && since.elapsed() < time {
         std::thread::sleep(Duration::from_millis(200));
+    }
+}
+/// Whoever looks for viruses opens a file as soon as something happens to it, and for that moment it keeps its name.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    let since = Instant::now();
+    loop {
+        match std::fs::rename(from, to) {
+            Err(_) if from.exists() && since.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(100)),
+            r => return r,
+        }
+    }
+}
+/// The program as it was, whatever it takes: there must never be none.
+fn put_back(old: &Path, exe: &Path) {
+    if rename(old, exe).is_err() {
+        let _ = std::fs::copy(old, exe);
     }
 }
 /// What a program answers to `--version`, if it does so within a moment.
@@ -177,7 +193,8 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
     }
     // Its guard may still be busy with the taskbar, so the file can be renamed but not deleted.
     let _ = std::fs::remove_file(new(&exe));
-    if std::fs::rename(&exe, new(&exe)).and_then(|_| std::fs::rename(&me, &exe)).is_ok() {
+    if rename(&exe, &new(&exe)).is_ok() {
+        put_back(&me, &exe);
         let mut m: Memory = store::load(&memory_file());
         m.failed = version.into();
         let _ = store::save(&memory_file(), &m);
@@ -210,6 +227,30 @@ mod tests {
         make_room(&old, Duration::from_secs(20));
         assert!(!old.exists());
         t.join().unwrap();
+    }
+    /// Somebody else has the file open for a moment, or for good. Either way there is a program afterwards.
+    #[test]
+    fn the_program_comes_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("ukishima-back-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // They may read it, but not rename it.
+        let hold = |p: &Path| std::fs::OpenOptions::new().read(true).share_mode(1).open(p).unwrap();
+        let (old, exe) = (dir.join("a.old.exe"), dir.join("a.exe"));
+        for (n, time) in [(1, 400), (2, 11_000)] {
+            std::fs::write(&old, format!("program {n}")).unwrap();
+            let _ = std::fs::remove_file(&exe);
+            let held = hold(&old);
+            assert!(std::fs::rename(&old, &exe).is_err());
+            let t = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(time));
+                drop(held);
+            });
+            put_back(&old, &exe);
+            assert_eq!(std::fs::read_to_string(&exe).unwrap(), format!("program {n}"));
+            t.join().unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
     /// Made with OpenSSL, for a key of its own.
     const TEST_KEY: &str = "e615d0e70535cac18d12236a82acd3ba740db5c24b58d60717c39e890a98fe84e9831880edefe4e2f62074e0ab3269ad46c9a5006f2605db1999075c6f1e0287";
