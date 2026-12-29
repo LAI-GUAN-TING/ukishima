@@ -2,7 +2,7 @@
 <p align="center">Windows 11 的浮動工具列：可以取代工作列和開始功能表，把音樂、歌詞、計時器、待辦和行事曆收進中間的一顆膠囊。</p>
 <p align="center"><a href="#english">English</a></p>
 
-![選歌面板、首頁、快速設定和天氣](docs/images/panels.jpg)
+![桌面底部的浮動工具列，上方開著選歌面板](docs/images/desktop.jpg)
 
 > 早期作品，目前只在一台 Windows 11 電腦上使用過。先用 `ukishima.exe --try` 試，它不會動到原本的工作列。
 
@@ -25,7 +25,21 @@
 **其他**
 - 專注時間統計、充電和藍牙裝置提示、用 [LocalSend](https://localsend.org) 傳檔案到手機、整窗預覽。
 
-![設定和開始功能表](docs/images/settings.jpg)
+**中間的膠囊**平常顯示正在播放的歌和歌詞，有事時換成計時、充電、耳機、行程或通知。
+
+![膠囊的幾種樣子：歌曲、專注計時、充電、耳機、行程、通知](docs/images/pill.jpg)
+
+點開是首頁：計時與專注統計、剪貼簿、待辦、通知和行事曆。
+
+![首頁的計時器、剪貼簿和待辦事項](docs/images/home.jpg)
+
+也有淺色主題。
+
+![淺色主題的天氣、快速設定和開始功能表](docs/images/light.jpg)
+
+![設定頁](docs/images/settings.jpg)
+
+圖片用示範資料繪製。
 
 ## 安裝
 

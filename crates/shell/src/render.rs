@@ -242,13 +242,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 let song = |(i, n): (usize, &str)| smooth_core::songs::Song { name: n.into(), video: String::new(), list: format!("PL{i}") };
                 st.cfg.home.songs = ["讀書用", "City pop", "睡前", "健身", "開車"].into_iter().enumerate().map(song).collect();
                 let plain = |seed: u32| {
-                    let px = (0..96 * 96u32).flat_map(|i| [(i % 96 + seed * 50) as u8, (i / 96 + seed * 90) as u8, (seed * 130 + 60) as u8, 255]).collect();
-                    Bitmap::new(96, 96, px)
+                    let p = art(seed);
+                    Bitmap::new(p.w, p.h, p.bgra)
                 };
                 st.cfg.home.songs.extend(smooth_core::songs::mixes());
                 st.sleep = Some((Instant::now() + Duration::from_secs(1700), 30));
-                st.covers.show("PL0", (0..4).map(plain).collect());
-                st.covers.show("PL1", vec![plain(5)]);
+                st.covers.show("PL0", (1..5).map(plain).collect());
+                st.covers.show("PL1", vec![plain(0)]);
                 st.from = Some("PL1".into());
                 if i == "music-wait" {
                     st.opening = Some(("PL0".into(), "讀書用".into(), Instant::now() - Duration::from_secs(2)));
@@ -535,12 +535,36 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     Ok((pw, ph, px))
 }
 
+/// The cover of a record that does not exist: a sky at night, a light in it, and hills in front.
+fn art(seed: u32) -> Pixels {
+    const N: u32 = 320;
+    let looks = [[0x1d2b53, 0x3fb8a5, 0xd8f5c8], [0x2b1d4e, 0xc2557e, 0xffd9a0], [0x12324a, 0x2f8fb3, 0xf4f1de], [0x3a1c2c, 0xd9704a, 0xffe3b3], [0x16302b, 0x5f9e6e, 0xf2e8b6]];
+    let [top, low, light] = looks[seed as usize % looks.len()].map(|c: u32| [16, 8, 0].map(|s| (c >> s & 255) as f32));
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t.clamp(0.0, 1.0));
+    let mut bgra = vec![];
+    for y in 0..N {
+        for x in 0..N {
+            let (u, v) = (x as f32 / N as f32, y as f32 / N as f32);
+            let at = 0.3 + 0.1 * seed as f32;
+            let far = (u - at).hypot(v - 0.34);
+            let mut c = mix(mix(top, low, v * 1.2), light, 0.35 * (1.0 - far / 0.5).max(0.0) + if far < 0.13 { 1.0 } else { 0.0 });
+            for (k, depth) in [(0.66, 0.35), (0.8, 0.7)] {
+                let hill = k + 0.05 * (u * 7.0 + seed as f32 * 1.7 + k * 9.0).sin() + 0.02 * (u * 17.0 + k * 5.0).sin();
+                c = mix(c, mix(low, top, 0.4 + depth), ((v - hill) * N as f32).clamp(0.0, 1.0));
+            }
+            bgra.extend([c[2] as u8, c[1] as u8, c[0] as u8, 255]);
+        }
+    }
+    Pixels { w: N, h: N, bgra }
+}
+
 /// A made-up day, so that every view has something to show.
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
-    cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
+    cfg.bar.edge = smooth_core::config::Edge::Bottom;
+    cfg.bar.order = vec![Island::Memory, Island::Cpu, Island::Status, Island::Pill, Island::Music, Island::Apps, Island::ShowDesktop];
+    cfg.weather.town = Some(Town { name: "台北".into(), region: "台灣".into(), lat: 25.0, lon: 121.5 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
@@ -608,20 +632,13 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.attention.insert(61);
     st.switch = st.wins.iter().map(|w| w.hwnd).collect();
     st.selected = 1;
-    let mut cover = vec![];
-    for y in 0..96u32 {
-        for x in 0..96u32 {
-            let d = ((x as f32 - 60.0).hypot(y as f32 - 38.0) / 26.0).min(1.0);
-            cover.extend_from_slice(&[(150.0 - 70.0 * d) as u8, (120.0 + 60.0 * (1.0 - d)) as u8, (240.0 - 60.0 * d - y as f32 * 0.6) as u8, 255]);
-        }
-    }
-    let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
+    let cover = Arc::new(art(0));
     let tint = smooth_core::color::accent(&cover.rgba());
-    st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
+    st.cover = Some((cover.clone(), Bitmap::new(cover.w, cover.h, cover.bgra.clone()), tint));
     let back = cover.backdrop();
     st.backdrop = Some(Bitmap::new(back.w, back.h, back.bgra));
     (st.cfg.home.lyrics, st.cfg.home.stash, st.cfg.home.notifications) = (true, true, true);
-    st.lyrics = ("Northern Lights\nThe Quiet Hours\n214".into(), Some(vec![(10.0, "這是目前唱到的這一句".into()), (200.0, "This is the line that comes after it".into())]));
+    st.lyrics = ("Northern Lights\nThe Quiet Hours\n214".into(), Some(vec![(10.0, "北邊的天空慢慢亮了起來".into()), (200.0, "我們關掉燈，等光走過海面".into())]));
     st.track = Some(os::media::Track {
         app: "MSEdge".into(),
         title: "Northern Lights".into(),
@@ -686,23 +703,23 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         link: None,
     };
     st.notes = vec![
-        note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),
-        note(2, "Calendar", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Design review", "Starts in 15 minutes in the small room", 3000),
+        note(1, "郵件", "MSEdge", "小安", "明天還是照約好的時間嗎？我可以帶照片過去。", 240),
+        note(2, "行事曆", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "設計討論", "15 分鐘後在小會議室開始", 3000),
     ];
-    st.code = Some(Code { digits: "482913".into(), from: "Messages".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
+    st.code = Some(Code { digits: "482913".into(), from: "訊息".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
     for (t, k) in [
         (500, StashKind::Text("https://www.rust-lang.org/learn".into())),
         (90, StashKind::Files(vec![r"C:\Windows\notepad.exe".into(), "b".into()])),
-        (40, StashKind::Text("Meet at the north entrance, 13:00".into())),
-        (5, StashKind::Code { code: "482913".into(), from: "Messages".into() }),
+        (40, StashKind::Text("下午一點在北側入口集合".into())),
+        (5, StashKind::Code { code: "482913".into(), from: "訊息".into() }),
     ] {
         st.stash.push(k, utc - t, None);
     }
     st.stash.items[1].pinned = true;
-    st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
+    st.todos = [("寄出報告", false), ("幫植物澆水", false), ("訂車票", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
-    st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
-    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
+    st.events = vec![ev("設計討論", "小會議室", 0, 990, 45), ev("和小安吃晚餐", "", 0, 1140, 90), ev("看牙醫", "", 2, 600, 30), ev("發布新版", "", 4, 540, 60)];
+    st.own = vec![OwnEvent { title: "打電話回家".into(), start: day.at(17 * 60 + 30) }];
     st.weather = Some(Weather {
         temp: 17.0,
         feels: 15.4,
