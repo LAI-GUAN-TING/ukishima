@@ -181,6 +181,8 @@ fn stage(ui: &mut Ui, r: Rect) {
             ui.p.icon(glyph, b, size, faint);
         }
     }
+    keys.cut_right(4.0);
+    super::home::order(ui, &mut keys);
     if t.duration > 0.0 {
         let line = rect(a.x, a.bottom() - 15.0, a.w - 4.0, 16.0);
         let v = (t.now() / t.duration) as f32;

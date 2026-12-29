@@ -395,7 +395,9 @@ fn rows(l: &mut List, p: Page) {
             if cfg.home.edge {
                 l.toggle(
                     ours("Change playlists in the same window", "在同一個視窗換歌單", "在同一个窗口换歌单"),
-                    if st.edge {
+                    if st.edge && st.edge_order.is_none() {
+                        ours("Connected. Start Edge again to get its new version", "已連上。重新開啟 Edge 就會換成新版的擴充功能", "已连上。重新打开 Edge 就会换成新版扩展")
+                    } else if st.edge {
                         ours("Connected to the extension in Edge", "已和 Edge 的擴充功能連上", "已和 Edge 的扩展连上")
                     } else {
                         ours("Edge is not running, or the extension is not loaded yet", "Edge 沒有開著，或擴充功能還沒載入", "Edge 没有打开，或扩展还没加载")

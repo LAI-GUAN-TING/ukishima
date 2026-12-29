@@ -14,7 +14,7 @@ use smooth_core::config::{Config, DiskShows, Edge, Glass, Hide, Island, MotionSp
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{ours, tr};
 use smooth_core::release::{Memory, Version};
-use smooth_core::songs::Song;
+use smooth_core::songs::{Order, Song};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -264,6 +264,8 @@ pub struct App {
     ytm_at: Option<(i32, i32, i32, i32)>,
     edge: os::edge::Edge,
     asked: u32,
+    /// The last question about the order of the songs.
+    ordered: u32,
     /// How loud it was before the music began to fade, and since when it does.
     pub fade: Option<(f32, Instant)>,
     /// What Windows said about the sound while a hand was on it.
@@ -409,6 +411,7 @@ impl App {
             ytm_at: std::fs::read_to_string(file("ytm-at")).ok().and_then(|s| serde_json::from_str(&s).ok()),
             edge,
             asked: 0,
+            ordered: 0,
             fade: None,
             heard: None,
             joined: None,
@@ -1112,8 +1115,9 @@ impl App {
         use os::edge::{Is, Said};
         match said {
             Said::There(on) => {
-                self.st.edge = on;
-                self.dirty |= topic::VIEW;
+                (self.st.edge, self.st.edge_order) = (on, None);
+                self.dirty |= topic::VIEW | topic::MEDIA;
+                self.ask_order();
                 if !on {
                     self.ask_failed(true);
                 }
@@ -1131,6 +1135,41 @@ impl App {
                     Is::Moving | Is::Dropped => {}
                 }
             }
+            // Only the last press counts; what an earlier one led to is not how it is now.
+            Said::Order(n, o) => {
+                if n == self.ordered {
+                    self.st.edge_order = Some(o);
+                    self.dirty |= topic::MEDIA | topic::VIEW;
+                }
+            }
+        }
+    }
+    /// The page of YouTube Music does not tell by itself when it goes on differently.
+    pub fn ask_order(&mut self) {
+        self.ordered = self.ordered.wrapping_add(1);
+        self.edge.order(self.ordered, Order::default());
+    }
+    /// Change what is given, in the player that is shown.
+    pub fn reorder(&mut self, to: Order) {
+        let Some(t) = &self.st.track else { return };
+        // The player itself knows best, if it lets others change it.
+        if t.order.shuffle.is_some() || t.order.repeat.is_some() {
+            if let Some(on) = to.shuffle {
+                let _ = self.to.media.send(media::Cmd::Shuffle(on));
+            }
+            if let Some(r) = to.repeat {
+                let _ = self.to.media.send(media::Cmd::Repeat(r));
+            }
+            return;
+        }
+        self.ordered = self.ordered.wrapping_add(1);
+        if !self.edge.order(self.ordered, to) {
+            return;
+        }
+        // Do not wait for the page to answer.
+        if let Some(o) = &mut self.st.edge_order {
+            (o.shuffle, o.repeat) = (to.shuffle.or(o.shuffle), to.repeat.or(o.repeat));
+            self.dirty |= topic::MEDIA;
         }
     }
     /// It cannot be played in the window that is there. `anew`: because there is none.
@@ -1496,8 +1535,13 @@ impl App {
                     }
                     None => (st.cover, st.backdrop) = (None, None),
                 }
+                let title = |t: &Option<media::Track>| t.as_ref().map(|t| (t.app.clone(), t.title.clone()));
+                let other = title(&t) != title(&st.track);
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                if other {
+                    self.ask_order();
+                }
                 self.learn_cover();
                 self.lyrics();
             }
@@ -2414,6 +2458,7 @@ impl App {
             }
             What::Clips => self.open_clips(),
             What::Home => {
+                self.ask_order();
                 self.lyrics();
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
@@ -2434,6 +2479,7 @@ impl App {
             }
             // An answer from this morning does not know about a version from this afternoon.
             What::Update if self.st.update.newer().is_none() => self.look_for_update(),
+            What::Widget(Island::Music) => self.ask_order(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {

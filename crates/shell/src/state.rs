@@ -183,6 +183,8 @@ pub enum Act {
     ShowDesktop,
     CloseWindow(isize),
     Media(os::media::Cmd),
+    Shuffle,
+    Repeat,
     Timer(i64),
     Focus,
     TimerPause,
@@ -410,6 +412,8 @@ pub struct State {
     pub hushed: Option<isize>,
     /// The extension in Edge can be reached.
     pub edge: bool,
+    /// What it says about the order of the songs. `None` until it has said something, which one from before 1.5 never does.
+    pub edge_order: Option<smooth_core::songs::Order>,
     /// When the music is to stop by itself, and after how many minutes that was asked for.
     pub sleep: Option<(Instant, u64)>,
     /// The playlist that plays, if it was started from the panel.
@@ -483,6 +487,14 @@ pub struct State {
 }
 
 impl State {
+    /// How what is shown goes on after this song: from the player, or from the extension if it is the page of YouTube Music.
+    pub fn order(&self) -> smooth_core::songs::Order {
+        let Some(t) = &self.track else { return Default::default() };
+        if t.order.shuffle.is_some() || t.order.repeat.is_some() || !smooth_core::songs::in_edge(&t.app, self.cfg.home.only_music) {
+            return t.order;
+        }
+        self.edge_order.unwrap_or_default()
+    }
     /// The words being sung, if the bar is to show them. Empty between the lines.
     pub fn sung(&self) -> Option<&str> {
         crate::views::home::lyrics(self).filter(|_| self.cfg.home.sung).map(|l| l.1)
@@ -517,6 +529,7 @@ impl State {
             opening: None,
             hushed: None,
             edge: false,
+            edge_order: None,
             sleep: None,
             from: None,
             levels: Default::default(),

@@ -1,5 +1,6 @@
 // Ukishima asks for a playlist, and the window of YouTube Music that is there already goes to it. No other site can be
-// seen from here, nothing is read out of the page but whether it plays, and nothing is sent anywhere but to Ukishima.
+// seen from here, nothing is read out of the page but whether it plays and in which order, and nothing is sent anywhere
+// but to Ukishima.
 const HOST = "com.ukishima.music";
 const SITE = "https://music.youtube.com/*";
 const ID = /^[A-Za-z0-9_-]{2,64}$/;
@@ -29,8 +30,25 @@ chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 connect();
 
+// One after the other, so that two presses do not count for the same state.
+let orders = Promise.resolve();
+
 async function hear(p, m) {
-  if (!m || m.do !== "play" || !Number.isInteger(m.n)) return;
+  if (!m || !Number.isInteger(m.n)) return;
+  if (m.do === "order") {
+    const shuffle = typeof m.shuffle === "boolean" ? m.shuffle : null;
+    const repeat = ["NONE", "ALL", "ONE"].includes(m.repeat) ? m.repeat : null;
+    orders = orders.then(async () => {
+      const order = await page().then((t) => (t && !t.discarded ? run(t.id, turn, [shuffle, repeat]) : null)).catch(() => null);
+      try {
+        p.postMessage({ n: m.n, order: order || null });
+      } catch {
+        // Nobody is listening any more.
+      }
+    });
+    return;
+  }
+  if (m.do !== "play") return;
   const video = ID.test(m.video) ? m.video : "";
   const list = ID.test(m.list) ? m.list : "";
   const say = (is) => {
@@ -124,4 +142,25 @@ function look() {
 function quiet() {
   window.onbeforeunload = null;
   window.addEventListener("beforeunload", (e) => e.stopImmediatePropagation(), true);
+}
+
+/// Press the buttons of the page until they are as wanted, and say how they are. A button that is not there is left out.
+async function turn(shuffle, repeat) {
+  const bar = document.querySelector("ytmusic-player-bar");
+  const button = (which) => bar && bar.querySelector(`.${which} button`);
+  if (!bar || !button("shuffle") || !bar.hasAttribute("repeat-mode")) return null;
+  const now = () => ({ shuffle: bar.hasAttribute("shuffle-on"), repeat: bar.getAttribute("repeat-mode") });
+  const until = async (is) => {
+    for (let i = 0; i < 30 && !is(); i++) await new Promise((r) => setTimeout(r, 50));
+  };
+  if (shuffle !== null && now().shuffle !== shuffle) {
+    button("shuffle").click();
+    await until(() => now().shuffle === shuffle);
+  }
+  for (let i = 0; i < 2 && repeat !== null && now().repeat !== repeat; i++) {
+    const before = now().repeat;
+    button("repeat")?.click();
+    await until(() => now().repeat !== before);
+  }
+  return now();
 }

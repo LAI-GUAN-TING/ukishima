@@ -231,6 +231,38 @@ pub fn key(ui: &mut Ui, r: Rect, glyph: char, size: f32, label: &str, col: Color
     ui.spot(r, label, r.h / 2.0, act).tip = Some(label.into());
 }
 
+/// Shuffle and repeat, at the right end of `r`, where the player lets others press them.
+pub fn order(ui: &mut Ui, r: &mut Rect) {
+    use smooth_core::songs::Repeat;
+    let o = ui.st.order();
+    // YouTube Music starts over when it changes the order. Players that are asked directly go on with the song.
+    let page = ui.st.track.as_ref().is_some_and(|t| t.order.shuffle.is_none());
+    if let Some(m) = o.repeat {
+        let (glyph, label) = match m {
+            Repeat::Off => (g::REPEAT, ours("Repeat: off", "循環播放：關", "循环播放：关")),
+            Repeat::All => (g::REPEAT, ours("Repeat: all songs", "循環播放：全部歌曲", "循环播放：全部歌曲")),
+            Repeat::One => (g::REPEAT_ONE, ours("Repeat: this song", "循環播放：這一首", "循环播放：这一首")),
+        };
+        switch(ui, r.cut_right(30.0).center(28.0, 28.0), glyph, label, m != Repeat::Off, Act::Repeat);
+    }
+    if let Some(on) = o.shuffle {
+        let label = match (page, on) {
+            (true, false) => ours("Shuffle: off. Starts with another song", "隨機播放：關。打開會換一首歌開始", "随机播放：关。打开会换一首歌开始"),
+            (true, true) => ours("Shuffle: on. Off goes back to the first song", "隨機播放：開。關掉會從第一首開始", "随机播放：开。关掉会从第一首开始"),
+            (false, false) => ours("Shuffle: off", "隨機播放：關", "随机播放：关"),
+            (false, true) => ours("Shuffle: on", "隨機播放：開", "随机播放：开"),
+        };
+        switch(ui, r.cut_right(30.0).center(28.0, 28.0), g::SHUFFLE, label, on, Act::Shuffle);
+    }
+}
+/// Dim while it is off; bright, and with a dot below, while it is on.
+fn switch(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: bool, act: Act) {
+    key(ui, r, glyph, 14.0, label, Color::WHITE.alpha(if on { 1.0 } else { 0.5 }), act);
+    if on {
+        ui.p.circle(r.cx(), r.bottom() - 3.0, 1.6, Color::WHITE);
+    }
+}
+
 /// The panel with the playlists belongs to the music button; without that there is still the page.
 fn choose(st: &State) -> Act {
     use smooth_core::config::Island;
@@ -324,6 +356,7 @@ fn song(ui: &mut Ui, r: Rect, tint: Color) {
     }
     a.cut_top(12.0);
     let mut line = a.cut_top(18.0);
+    order(ui, &mut line);
     if t.duration > 0.0 {
         let now = t.now();
         ui.text(&countdown(now as i64), line.cut_left(40.0), 11.5, 400, soft);

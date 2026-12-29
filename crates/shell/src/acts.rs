@@ -8,6 +8,7 @@ use crate::views::topic;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{ours, tr};
 use smooth_core::removal::Remove;
+use smooth_core::songs::Order;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
@@ -148,6 +149,14 @@ impl App {
                     }
                 }
                 let _ = self.to.media.send(c);
+            }
+            Act::Shuffle => {
+                let Some(on) = self.st.order().shuffle else { return };
+                self.reorder(Order { shuffle: Some(!on), repeat: None });
+            }
+            Act::Repeat => {
+                let Some(r) = self.st.order().repeat else { return };
+                self.reorder(Order { shuffle: None, repeat: Some(r.next()) });
             }
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),

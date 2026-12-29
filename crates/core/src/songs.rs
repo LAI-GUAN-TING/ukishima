@@ -55,6 +55,46 @@ pub fn is_music(s: &Sound, windows: &[String], installed: bool) -> bool {
     let video = |w: &String| w.contains("YouTube") && !w.contains("YouTube Music");
     !s.album.is_empty() || !installed && (named || !windows.iter().any(video))
 }
+/// What comes after the last song, or after each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+impl Repeat {
+    pub fn next(self) -> Repeat {
+        match self {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        }
+    }
+    /// How the page of YouTube Music calls it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Repeat::Off => "NONE",
+            Repeat::All => "ALL",
+            Repeat::One => "ONE",
+        }
+    }
+    pub fn read(word: &str) -> Option<Repeat> {
+        [Repeat::Off, Repeat::All, Repeat::One].into_iter().find(|r| r.word() == word)
+    }
+}
+/// How it goes on after this song. `None` where the player does not say, and there is nothing to press then.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Order {
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
+}
+/// Whether this comes from the window that the extension in Edge speaks for. `only_music`: nothing else from a browser is
+/// shown, so what comes from Edge is YouTube Music.
+pub fn in_edge(app: &str, only_music: bool) -> bool {
+    let app = app.to_lowercase();
+    app.contains("music.youtube") || app.contains(APP) || only_music && app.contains("msedge")
+}
 /// More than this do not fit in the panel.
 pub const MOST: usize = 15;
 
@@ -135,6 +175,18 @@ pub fn title(json: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn three_ways_to_repeat_and_back() {
+        let r = Repeat::Off;
+        assert_eq!([r.next(), r.next().next(), r.next().next().next()], [Repeat::All, Repeat::One, Repeat::Off]);
+        assert!([Repeat::Off, Repeat::All, Repeat::One].iter().all(|r| Repeat::read(r.word()) == Some(*r)) && Repeat::read("").is_none());
+    }
+    #[test]
+    fn who_speaks_for_the_page() {
+        assert!(in_edge("MSEdge", true) && in_edge("music.youtube.com-1234", false));
+        assert!(!in_edge("MSEdge", false), "it may be a film");
+        assert!(!in_edge("Spotify.exe", true) && !in_edge("Chrome", true));
+    }
     #[test]
     fn knows_its_windows() {
         for t in ["YouTube Music", "Saturday. | YouTube Music", "YouTube Music - Saturday. | YouTube Music", "music.youtube.com/watch?v=1"] {

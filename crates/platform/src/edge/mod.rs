@@ -2,9 +2,10 @@
 //!
 //! Edge starts this same program for it and talks to that copy through its standard input and output. The copy hands
 //! every line on through a pipe that only this user can open and that does not reach beyond this computer. All that ever
-//! goes one way is which playlist to play, and the other way whether it does.
+//! goes one way is which playlist to play and in which order, and the other way whether it does.
 use crate::util::{process_path, reg_delete_tree, reg_set_text};
 use crate::Post;
+use smooth_core::songs::{Order, Repeat};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -35,6 +36,8 @@ pub enum Said {
     There(bool),
     /// The answer to the request with this number.
     Answer(u32, Is),
+    /// How the page goes on after this song, asked for with this number. Nothing if no page is there.
+    Order(u32, Order),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Is {
@@ -181,9 +184,17 @@ impl Edge {
         let m = serde_json::json!({ "do": "play", "n": n, "video": video, "list": list });
         self.there() && self.pipe.as_ref().is_some_and(|p| p.write(&m.to_string()))
     }
+    /// Ask how it goes on after this song, and change what is given first. An extension from before 1.5 says nothing.
+    pub fn order(&self, n: u32, to: Order) -> bool {
+        let m = serde_json::json!({ "do": "order", "n": n, "shuffle": to.shuffle, "repeat": to.repeat.map(Repeat::word) });
+        self.there() && self.pipe.as_ref().is_some_and(|p| p.write(&m.to_string()))
+    }
 }
 fn answer(line: &str) -> Option<Said> {
     let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    if let Some(o) = v.get("order") {
+        return Some(Said::Order(v["n"].as_u64()? as u32, Order { shuffle: o["shuffle"].as_bool(), repeat: o["repeat"].as_str().and_then(Repeat::read) }));
+    }
     let is = match v["is"].as_str()? {
         "none" => Is::None,
         "moving" => Is::Moving,
@@ -258,4 +269,18 @@ fn message(r: &mut impl Read) -> Option<String> {
     r.read_exact(&mut b).ok()?;
     let v: serde_json::Value = serde_json::from_slice(&b).ok()?;
     Some(v.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn what_the_extension_says() {
+        assert_eq!(answer(r#"{"n":3,"is":"playing"}"#), Some(Said::Answer(3, Is::Playing)));
+        let all = Order { shuffle: Some(true), repeat: Some(Repeat::One) };
+        assert_eq!(answer(r#"{"n":4,"order":{"shuffle":true,"repeat":"ONE"}}"#), Some(Said::Order(4, all)));
+        assert_eq!(answer(r#"{"n":5,"order":null}"#), Some(Said::Order(5, Order::default())), "no page is open");
+        assert_eq!(answer(r#"{"n":6,"order":{"shuffle":"yes","repeat":"SOME"}}"#), Some(Said::Order(6, Order::default())), "a page that has changed");
+        assert!(answer("{}").is_none() && answer("[]").is_none() && answer(r#"{"order":{}}"#).is_none());
+    }
 }
