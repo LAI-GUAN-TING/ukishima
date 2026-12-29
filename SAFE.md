@@ -1,4 +1,4 @@
-# Ukishima（浮島）1.2：安全與改動
+# Ukishima（浮島）1.3：安全與改動
 
 以 [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0（commit f8599a8）修改，2026-12-29。授權同原作：GPL-3.0。與原作者無關，不是官方版本。
 
@@ -6,8 +6,8 @@
 
 | 項目 | 原版 | 這個版本 |
 |---|---|---|
-| 連網 | 任何 https 網址 | 只有下面幾個，其他在連線前就擋下；不跟隨轉址、不送 cookie、不登入（`crates/core/src/allow.rs`） |
-| 更新 | 每 6 小時詢問 GitHub，可下載並替換程式 | 下載和替換的程式碼拿掉。只能通知有新版，預設關 |
+| 連網 | 任何 https 網址 | 只有下面幾個，其他在連線前就擋下；不跟隨轉址（下載更新時除外）、不送 cookie、不登入（`crates/core/src/allow.rs`） |
+| 更新 | 每 6 小時詢問 GitHub，核對 GitHub 提供的雜湊值後替換程式 | 檢查預設關，每天一次。按下「立即更新」才下載，而且只收有這個專案簽章的檔案 |
 | 行事曆 | 任何 .ics 網址，明文存檔 | 只收 Google 日曆；網址和內容加密後才存檔 |
 | 剪貼簿清單 | 明文存檔 | 加密後才存檔（圖片除外，因為要能拖出去用） |
 | 剪貼簿保留多久 | 一直留著（文字 150 筆、圖片 60 張） | 數量相同，但重新開機後清空，釘選的除外 |
@@ -27,6 +27,7 @@
 - `calendar.google.com/calendar/ical/….ics`：Google 日曆，只能讀，不能改。
 - `lrclib.net/api/get`、`/api/search`：歌詞，預設關。送出歌名、歌手和長度，對方看得到你的 IP。瀏覽器裡播的東西，只有開著 YouTube Music 視窗時才會查。
 - `api.github.com/repos/LAI-GUAN-TING/ukishima/releases/latest`：新版通知，預設關。每天問一次最新的版本號，不送出任何關於你的資料，對方看得到你的 IP 和目前的版本。按「現在檢查」時也會問一次。
+- `github.com/LAI-GUAN-TING/ukishima/releases/download/v…/ukishima.exe` 和 `ukishima.sig`：只有按下「立即更新」時。GitHub 會轉到 `release-assets.githubusercontent.com` 或 `objects.githubusercontent.com` 下載，這是唯一會跟隨的轉址。
 - `www.youtube.com/oembed`：貼上歌單連結、又沒有自己取名時，問它叫什麼名字。送出那個歌單或歌曲的編號。
 
 「用 LocalSend 傳到手機」只是把檔案路徑交給另外安裝的 LocalSend；Ukishima 本身不接受任何連線。
@@ -35,13 +36,21 @@
 
 - 打開 Win 鍵或 Alt+Tab 時，會安裝鍵盤掛鉤，按鍵都會先經過它（`crates/platform/src/keys.rs`）。它只判斷快捷鍵，不記錄。
 - Google 的私人網址等於鑰匙，拿到的人就看得到整份行事曆。外流時到 Google 日曆的設定按「重設」。
-- 不會自己更新。原作修正的問題要由這個專案合併後才會有。
+- 不會自己更新，要你按下按鈕。原作修正的問題要由這個專案合併後才會有。
 
 ## 檔案
 
 `start.bat` 啟動（也會換上 `ukishima-new.exe`），`restore.bat` 關閉並還原 Windows 工作列。改了什麼可以和原作 0.6.0 的 commit 比較：`git diff f8599a8`。
 
 自己編譯：Rust 加 Visual Studio 的 C++ 工具，`cargo build --release`。附上的 `ukishima.exe` 是在 Linux 上用 `x86_64-pc-windows-gnu` 和 LLVM 的 lld 編譯的；不要用 GNU ld 2.41.90，它會寫錯重新定位，在 Windows 上一啟動就當掉。
+
+## 更新怎麼確認是真的
+
+- 每個版本用一把 ECDSA P-256 私鑰簽章，內容包含版本號和程式的 SHA-256。私鑰只在發布者的電腦，不在 GitHub；程式裡只有公鑰（`crates/core/src/release-key.txt`）。只拿到 GitHub 帳號的人，發不出能裝進來的檔案。
+- 簽章不對、檔案被換過、版本比現在舊，或版本號和公告不同，都不會安裝。驗證用的是 Windows 內建的加密功能。
+- 安裝前先讓新版回答自己的版本號，再換檔案。新版啟動失敗，或 20 秒內沒有畫面，就自動換回舊版並告訴你。
+- 它擋不住的：發布者的電腦被入侵，或發布者自己簽了有問題的檔案。
+- 程式碼在 `crates/shell/src/update.rs`，簽章的腳本在 `packaging/release`。
 
 ## 音樂
 

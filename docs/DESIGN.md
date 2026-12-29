@@ -1,6 +1,6 @@
 # How Smooth works
 
-> From Smooth 0.6.0, on which Ukishima is based. The updater described here was removed, only the question whether there is a new version is left, and that is off by default; [SAFE.md](../SAFE.md) says what else is different.
+> From Smooth 0.6.0, on which Ukishima is based. The updater is off by default and takes only signed files; [SAFE.md](../SAFE.md) says what else is different.
 
 This is the map: what the parts are, which rules hold them together, and the reasons that cannot be read from the code.
 
@@ -243,14 +243,29 @@ process means nothing. An app counts as gone when its entry is, and only then do
 
 ## Updating
 
-`shell/update.rs` asks, `core/release.rs` reads what GitHub says. It is off by default. Once turned on, it asks 40 seconds after the start and then once a
-day, and tells about each version once. It never fetches or installs anything: the button opens the page of the releases in the browser, at an address
-that is written down in the program and not taken from the answer.
+`shell/update.rs` does it, `core/release.rs` reads what GitHub says. It is off by default. Once turned on, it asks 40 seconds after the start and then once a
+day, and tells about each version once. It never installs anything by itself.
 
-A release counts if it is neither a draft nor a preview and its number (`v1.2` or `v1.2.3`) is higher.
+A release counts if it is neither a draft nor a preview and its number (`v1.2` or `v1.2.3`) is higher. It can be installed from here if it has
+`ukishima.exe` and `ukishima.sig`; otherwise the button opens the page.
 
-GitHub answers “not found” for a repository that is not public. In that case Smooth asks `gh`, GitHub's own command line tool, if it is installed;
-it signs in by itself, and Smooth never sees a token.
+`ukishima.sig` is one line: the version with three numbers, the SHA-256 of the program, and an ECDSA P-256 signature (R and S) over
+
+    ukishima release\n<version>\n<sha-256>\n
+
+It is fetched and checked first, against `core/release-key.txt`. Then the program is fetched and its sum compared. The addresses are put together from the
+version and not taken from the answer.
+
+A running program cannot be overwritten, but it can be renamed. So:
+
+1. The download goes next to the program as `ukishima.new.exe`, and has to answer `--version` with `Ukishima x.y.z`, the version that was signed.
+2. The program is renamed to `ukishima.old.exe`, the new one to `ukishima.exe`.
+3. `ukishima.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
+   windows by then, the names are changed back, the old version starts, and says what happened.
+4. The new copy deletes `ukishima.old.exe` once that is over.
+
+To publish: `packaging/release/make-key.bat` once, then for each version `sign.bat` next to the zip, and upload the three files in `upload` under the tag it names.
+The names of the files and the answer to `--version` have to stay as they are, because older versions rely on them.
 
 ## Files
 

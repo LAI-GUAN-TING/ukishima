@@ -9,7 +9,7 @@
 ## 特色
 
 **安全**
-- 只能連到[固定的幾個網址](SAFE.md#能連的地方設定了才會連)，其他在連線前就擋下。沒有遙測，也不會自己下載更新。
+- 只能連到[固定的幾個網址](SAFE.md#能連的地方設定了才會連)，其他在連線前就擋下。沒有遙測，更新要你按下按鈕才會下載，而且只收有簽章的檔案。
 - 剪貼簿、行事曆和網址用 Windows DPAPI 加密後才存檔。
 - 會接管系統按鍵、讀通知或讀剪貼簿的功能，預設都是關的。
 
@@ -59,9 +59,11 @@
 
 ### 更新
 
-下載新的 zip，先執行 `restore.bat` 關閉，用新檔案覆蓋舊的，再執行 `start.bat`。設定會保留，正在跑的計時器也會接著走。
+到設定 → 關於 → 打開「自動檢查新版本」，它每天問 GitHub 一次最新的版本號。有新版時膠囊會通知，按「立即更新」就會下載、換上新版並重新啟動；設定和正在跑的計時器會保留。這個開關預設是關的，也可以隨時按「現在檢查」。
 
-想在有新版時收到通知，到設定 → 關於 → 打開「自動檢查新版本」。它每天問 GitHub 一次最新的版本號，不會下載任何東西；預設是關的。
+只收有這個專案簽章的檔案；新版開不起來會自動換回舊版。做法見 [SAFE.md](SAFE.md#更新怎麼確認是真的)。
+
+1.2 以前的版本要手動更新一次：下載新的 zip，執行 `restore.bat` 關閉，用新檔案覆蓋舊的，再執行 `start.bat`。
 
 ### 移除
 
@@ -108,13 +110,13 @@ cargo build --release -p smooth-shell      產生 target\release\ukishima.exe
 
 Ukishima ("floating island") is a floating bar for Windows 11, written in Rust. It can take the place of the taskbar and the Start menu, and one pill in the middle holds music, synced lyrics, a timer, to-dos and the calendar.
 
-The network is limited to a fixed list of addresses, there is no telemetry, nothing is downloaded or installed by itself, what is stored about you is encrypted with DPAPI, and everything that takes keys or reads notifications and the clipboard is off until you switch it on. There is a song panel for YouTube Music with a sleep timer, and an optional Edge extension that changes playlists in the window that is already open.
+The network is limited to a fixed list of addresses, there is no telemetry, updates are signed and only fetched when you press the button, what is stored about you is encrypted with DPAPI, and everything that takes keys or reads notifications and the clipboard is off until you switch it on. There is a song panel for YouTube Music with a sleep timer, and an optional Edge extension that changes playlists in the window that is already open.
 
 **Install.** Get `Ukishima.zip` from [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases/latest), unpack it into a folder that stays where it is, and run `start.bat`. Your taskbar and keys stay as they are until you change that in the settings. The file is not signed, so Windows may warn about it.
 
 **Music.** Sign in to [YouTube Music](https://music.youtube.com) in Edge, best installed as an app from the menu of Edge. Then press ♪ on the bar and pick a playlist.
 
-**Update.** Close it with `restore.bat`, put the new files over the old ones and run `start.bat`. Settings → About can tell you about new versions; that is off until you turn it on.
+**Update.** Turn on "Look for new versions" under Settings → About, and press "Update now" when there is one. Only files signed with the key of this project are accepted, and the old version comes back if the new one does not start. From 1.2 or older, do it by hand once: close it with `restore.bat`, put the new files over the old ones and run `start.bat`.
 
 **Problems.** Settings → About → Report a problem opens [GitHub Issues](https://github.com/LAI-GUAN-TING/ukishima/issues).
 

@@ -646,7 +646,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(ours("No account and no tracking, and nothing is installed by itself. What you copied and your calendars are encrypted by Windows for this user before they are saved, except for copied pictures. After a restart of the PC, copies that are not pinned are cleared.", "沒有帳號和追蹤，也不會自己安裝任何東西。剪貼簿清單、行事曆網址和行事曆內容，都用 Windows 替這個使用者加密後才存檔；剪貼簿裡的圖片除外。電腦重新開機後，沒有釘選的剪貼簿內容會清空。", "没有账号和跟踪，也不会自己安装任何东西。剪贴板列表、日历网址和日历内容，都用 Windows 为这个用户加密后才保存；剪贴板里的图片除外。电脑重启后，没有固定的剪贴板内容会清空。"));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(ours("It can reach only these places, and only once you set them up: Open-Meteo (weather), public activity on github.com, the iCal address of Google Calendar, lrclib.net (lyrics), the oembed page of youtube.com (names of playlists) and the newest release of Ukishima on api.github.com. Any other address is refused before connecting. Web searches go to your browser.", "只能連這幾個地方，而且你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、Google 日曆的 iCal 網址、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）、api.github.com 上 Ukishima 的最新版本。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。", "只能连接这几个地方，而且设置后才会连接：Open-Meteo（天气）、github.com 的公开活动页、Google 日历的 iCal 网址、lrclib.net（歌词）、youtube.com 的 oembed（歌单名称）、api.github.com 上 Ukishima 的最新版本。其他网址在连接前就会被拦下。网页搜索会交给你的浏览器。"));
+            l.note(ours("It can reach only these places, and only once you set them up: Open-Meteo (weather), public activity on github.com, the iCal address of Google Calendar, lrclib.net (lyrics), the oembed page of youtube.com (names of playlists) and the newest release of Ukishima on github.com. Any other address is refused before connecting. Web searches go to your browser.", "只能連這幾個地方，而且你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、Google 日曆的 iCal 網址、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）、github.com 上 Ukishima 的新版本。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。", "只能连接这几个地方，而且设置后才会连接：Open-Meteo（天气）、github.com 的公开活动页、Google 日历的 iCal 网址、lrclib.net（歌词）、youtube.com 的 oembed（歌单名称）、github.com 上 Ukishima 的新版本。其他网址在连接前就会被拦下。网页搜索会交给你的浏览器。"));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
@@ -654,7 +654,11 @@ fn rows(l: &mut List, p: Page) {
             l.row(&format!("{} {}", tr("Version"), Version::own()), ours("A modified version of Smooth 0.6.0", "Smooth 0.6.0 的修改版", "Smooth 0.6.0 的修改版"), 0.0);
             l.toggle(
                 tr("Look for new versions"),
-                ours("Asks GitHub once a day and tells you. Nothing is downloaded", "每天問 GitHub 一次，有新版就告訴你，不會自己下載", "每天问 GitHub 一次，有新版就告诉你，不会自己下载"),
+                ours(
+                    "Asks GitHub once a day and tells you. Only your press on the button fetches it",
+                    "每天問 GitHub 一次，有新版就告訴你，按下更新才會下載",
+                    "每天问 GitHub 一次，有新版就告诉你，按下更新才会下载",
+                ),
                 cfg.general.news,
                 |c| c.general.news ^= true,
             );

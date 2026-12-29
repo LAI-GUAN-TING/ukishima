@@ -137,11 +137,17 @@ mod tests {
     fn live() {
         println!("{:?}", get("https://api.open-meteo.com/v1/forecast?latitude=52.00&longitude=21.00&current=temperature_2m"));
     }
-    /// The way to a file of a release, which leads over another server. The file is not there, or it is.
+    /// The way to a file of a release leads over another server. Needs a network; the checks on GitHub ask for it.
     #[test]
     #[ignore]
-    fn live_file() {
-        println!("{:?}", file("https://github.com/LAI-GUAN-TING/ukishima/releases/download/v1.3/ukishima.sig", 4096, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned()));
+    fn over_the_other_server() {
+        const FILE: &str = "https://github.com/LAI-GUAN-TING/ukishima/releases/download/v1.2/Ukishima.zip";
+        assert!(file(FILE, 1 << 20, |_| {}).is_err(), "only the program and its signature may be asked for");
+        let Got::Elsewhere(next) = ask(FILE, 1 << 20, |_, _, _| true, &mut |_| {}).unwrap() else { panic!("GitHub keeps it at the same place") };
+        let mut heard = 0;
+        let Got::All(b) = ask(&next, 64 << 20, may_follow, &mut |n| heard = n).unwrap() else { panic!("sent on once more") };
+        assert_eq!(heard, b.len());
+        assert_eq!(crate::util::sha256(&b), "c5110018260364bc5fab3e768d29ca97949f338e86cd9b9d4372b19272254885");
     }
     #[test]
     fn refused_before_a_connection() {

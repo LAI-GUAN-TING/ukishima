@@ -1,5 +1,12 @@
 # Changes
 
+## Ukishima 1.3 (2026-12-29)
+
+- When there is a new version, one press on "Update now" fetches it, puts it in place and starts it. Your settings and a running timer stay.
+- Only a file signed with the key of this project is accepted, and that key is not on GitHub. If the new version does not start, the old one
+  comes back.
+- Looking for new versions is still off until you turn it on, under Settings → About. From 1.2 or older, put the new files in place by hand once more.
+
 ## Ukishima 1.2 (2026-12-29)
 
 - Settings have a search.
