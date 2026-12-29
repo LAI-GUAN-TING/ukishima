@@ -281,11 +281,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Music => {
             let Some(t) = &st.track else { return f.add(H, |ui, r| ui.p.icon(g::MUSIC, r, 17.0, c.text)) };
             use smooth_platform::media::Cmd;
+            let stop = if smooth_core::songs::in_edge(&t.app, st.cfg.home.only_music) {
+                ours("Stop the music and close YouTube Music", "停止音樂並關閉 YouTube Music", "停止音乐并关闭 YouTube Music")
+            } else {
+                ours("Stop the music", "停止音樂", "停止音乐")
+            };
             f.gap(6.0);
             for (glyph, label, able, act) in [
                 (g::PREV, tr("Previous"), t.can_prev, Act::Media(Cmd::Prev)),
                 (if t.playing { g::PAUSE } else { g::PLAY }, if t.playing { tr("Pause") } else { tr("Play") }, true, Act::Media(Cmd::Toggle)),
                 (g::NEXT, tr("Next"), t.can_next, Act::Media(Cmd::Next)),
+                (g::STOP_MUSIC, stop, true, Act::StopMusic),
                 (g::MUSIC, ours("Songs (scroll for the volume)", "選歌（滾輪調音量）", "选歌（滚轮调音量）"), true, Act::Songs),
             ] {
                 f.add(32.0, |ui, r| {

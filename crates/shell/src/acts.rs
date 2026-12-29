@@ -141,6 +141,9 @@ impl App {
             }
 
             Act::Media(c) => {
+                if matches!(c, media::Cmd::Next | media::Cmd::Prev) {
+                    self.skipped = Some(Instant::now());
+                }
                 if c == media::Cmd::Toggle {
                     // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {
@@ -417,7 +420,10 @@ impl App {
             Act::Music => {
                 self.reveal();
                 let own = self.ytm.filter(|h| wins::exists(*h));
-                let there = self.st.wins.iter().find(|w| own.map_or_else(|| smooth_core::songs::is_page(&wins::title(w.hwnd)), |h| h == w.hwnd)).map(|w| (w.hwnd, w.minimized));
+                // Whoever has the app does not mean a tab of the browser.
+                let installed = self.installed();
+                let page = |h: isize| if installed { crate::app::is_ytm(&wins::title(h)) } else { smooth_core::songs::is_page(&wins::title(h)) };
+                let there = self.st.wins.iter().find(|w| own.map_or_else(|| page(w.hwnd), |h| h == w.hwnd)).map(|w| (w.hwnd, w.minimized));
                 // Like the icon of an app: in front already, so put it away.
                 let front = there.is_some_and(|(h, away)| h == self.st.active && !away);
                 self.close(false);
@@ -429,11 +435,13 @@ impl App {
                         if own.is_some() {
                             self.beside_bar(h);
                         }
+                        self.looking = Some((h, Instant::now()));
                     }
                 } else {
                     self.open_song("https://music.youtube.com/".into(), None);
                 }
             }
+            Act::StopMusic => self.stop_music(),
             Act::Url(u) => {
                 self.expect();
                 // From the welcome one comes back to it, with what was copied there.

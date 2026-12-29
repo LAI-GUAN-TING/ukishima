@@ -392,6 +392,20 @@ fn rows(l: &mut List, p: Page) {
                 cfg.home.only_music,
                 |c| c.home.only_music ^= true,
             );
+            if cfg.bar.order.contains(&Island::Music) {
+                l.toggle(
+                    ours("Icon of YouTube Music on the bar", "工具列顯示 YouTube Music 圖示", "工具栏显示 YouTube Music 图标"),
+                    ours("Off: the music buttons are enough, and ■ closes it", "關閉時只留音樂按鈕，按 ■ 就會關掉它", "关闭时只留音乐按钮，按 ■ 就会关掉它"),
+                    cfg.home.icon,
+                    |c| c.home.icon ^= true,
+                );
+            }
+            l.toggle(
+                ours("Put YouTube Music away after picking a song", "選好歌就收起 YouTube Music", "选好歌就收起 YouTube Music"),
+                ours("When you searched for it in its window", "在它的視窗搜尋、選了歌之後", "在它的窗口搜索、选了歌之后"),
+                cfg.home.tidy,
+                |c| c.home.tidy ^= true,
+            );
             if cfg.home.edge {
                 l.toggle(
                     ours("Change playlists in the same window", "在同一個視窗換歌單", "在同一个窗口换歌单"),

@@ -6,7 +6,7 @@ use smooth_core::layout::land;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::Relaxed, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -382,32 +382,65 @@ pub fn pages() -> Vec<isize> {
 pub fn visible(h: isize) -> bool {
     unsafe { IsWindowVisible(hwnd(h)).as_bool() }
 }
+fn framed(h: isize) -> bool {
+    unsafe { GetWindowLongW(hwnd(h), GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 }
+}
 /// It has a frame and belongs to a browser: not one of the menus and bubbles, which are windows as well.
 fn framed_page(h: isize) -> bool {
-    let style = unsafe { GetWindowLongW(hwnd(h), GWL_STYLE) } as u32;
-    style & WS_THICKFRAME.0 != 0 && ["msedge.exe", "chrome.exe", "brave.exe"].iter().any(|b| owner_of(hwnd(h)).exe.to_lowercase().ends_with(b))
+    framed(h) && ["msedge.exe", "chrome.exe", "brave.exe"].iter().any(|b| owner_of(hwnd(h)).exe.to_lowercase().ends_with(b))
 }
 /// Hide the next window of the browser before it is seen for the first time. `ours` tells from its title whether it is the
 /// one that was asked for; any other gets its looks back. `before`: so many that nobody wants any more come first.
 pub fn veil_next(known: Vec<isize>, before: usize, ours: fn(&str) -> bool) {
     crate::util::thread("veil", move || {
-        let since = std::time::Instant::now();
+        let since = Instant::now();
         let (mut seen, mut other): (Vec<isize>, Vec<isize>) = (vec![], known);
-        while since.elapsed() < Duration::from_secs(9) {
+        // Since when the one that was asked for is there.
+        let mut there: Option<Instant> = None;
+        // Since when there is one that has a name, but another.
+        let mut named: HashMap<isize, Instant> = HashMap::new();
+        // As long as somebody waits for it. Shortly after the computer has started, the browser takes its time.
+        while since.elapsed() < Duration::from_secs(30) {
             for h in pages() {
                 if other.contains(&h) || seen.contains(&h) {
+                    continue;
+                }
+                if !framed(h) {
+                    // It may still get its frame.
                     continue;
                 }
                 if framed_page(h) {
                     veil(h, true);
                     seen.push(h);
-                } else if visible(h) {
+                } else {
                     other.push(h);
                 }
             }
-            if seen.iter().filter(|h| !exists(**h) || visible(**h) && ours(&title(**h))).count() > before {
-                break;
+            // The browser gives a window its own looks again while it opens, even after it can be seen.
+            for h in seen.iter().filter(|h| !is_veiled(**h) && LIFTED.load(SeqCst) != **h) {
+                veil(*h, true);
             }
+            if seen.iter().filter(|h| !exists(**h) || visible(**h) && ours(&title(**h))).count() > before {
+                // It is not done with it yet. After that the shell looks after it.
+                if there.get_or_insert_with(Instant::now).elapsed() > Duration::from_millis(1500) {
+                    break;
+                }
+            }
+            // Somebody has opened a window of the browser in the meantime. It is not to be missing for long.
+            seen.retain(|h| {
+                let t = title(*h);
+                if t.is_empty() || !visible(*h) || ours(&t) {
+                    named.remove(h);
+                    return true;
+                }
+                let tabs = smooth_core::songs::among_tabs(&t);
+                let stays = !tabs && named.entry(*h).or_insert_with(Instant::now).elapsed() < Duration::from_secs(4);
+                if !stays {
+                    veil(*h, false);
+                    other.push(*h);
+                }
+                stays
+            });
             std::thread::sleep(Duration::from_millis(3));
         }
         for h in seen.into_iter().filter(|h| exists(*h) && !ours(&title(*h))) {
@@ -511,6 +544,11 @@ fn corner() -> (i32, i32) {
     let left = 32 * x as i32 / 96;
     (right - left, bottom - left)
 }
+/// A window with these bounds would lie there.
+pub fn in_corner((left, top, ..): (i32, i32, i32, i32)) -> bool {
+    let (x, y) = corner();
+    left > x - 90 && top > y - 90
+}
 /// It lies there.
 pub fn cornered(h: isize) -> bool {
     let (mut r, (x, y)) = (RECT::default(), corner());
@@ -548,6 +586,7 @@ pub fn is_down(h: isize) -> bool {
 /// The browser lets a page sleep that nobody has seen for a while. Bring its window up, unseen, so that it goes on with its
 /// work. Returns where the window opens when it is wanted.
 pub fn wake(h: isize) -> Option<(i32, i32, i32, i32)> {
+    TURN.fetch_add(1, SeqCst);
     let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
     unsafe { GetWindowPlacement(hwnd(h), &mut p) }.ok()?;
     let r = p.rcNormalPosition;
@@ -561,6 +600,7 @@ pub fn wake(h: isize) -> Option<(i32, i32, i32, i32)> {
 /// Before another window of the same app opens. The browser puts that where it last saw one of them, and takes note only of
 /// windows that are up. So this one has to be there for a moment, unseen.
 pub fn clear_the_way(h: isize) {
+    TURN.fetch_add(1, SeqCst);
     let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
     if !unsafe { IsIconic(hwnd(h)).as_bool() } {
         put_away(h);
@@ -591,15 +631,27 @@ fn until_down(h: isize) -> bool {
     }
     false
 }
+/// Counts whenever a page is fetched from below, so that nobody finishes what was begun before that.
+static TURN: AtomicU32 = AtomicU32::new(0);
 /// The page plays: down with it, and from now on it is a window like any other that opens at `home`. Then `old` can go.
 pub fn hand_over(h: isize, home: (i32, i32, i32, i32), old: Option<isize>) {
+    let turn = TURN.load(SeqCst);
     put_away(h);
     crate::util::thread("veil", move || {
-        // Not before it is down, or it would flash.
-        until_down(h);
+        // The next playlist was picked already: it needs the page, unseen, and hands it over itself.
+        let mine = || TURN.load(SeqCst) == turn;
+        // Not before it is down, or it would flash. A browser that is busy takes longer.
+        for _ in 0..5 {
+            if !mine() || until_down(h) || !mine() {
+                break;
+            }
+            put_away(h);
+        }
         std::thread::sleep(Duration::from_millis(300));
-        settle(h, home);
-        veil(h, false);
+        if mine() {
+            settle(h, home);
+            veil(h, false);
+        }
         // Its icon is there now, and the old one can go.
         std::thread::sleep(Duration::from_millis(400));
         if let Some(h) = old {
@@ -620,8 +672,18 @@ pub fn close_unseen(h: isize) {
         }
     });
 }
+/// The last window that was meant to be seen again.
+static LIFTED: AtomicIsize = AtomicIsize::new(0);
+fn is_veiled(h: isize) -> bool {
+    click_through(WINDOW_EX_STYLE(unsafe { GetWindowLongW(hwnd(h), GWL_EXSTYLE) } as u32))
+}
 /// Make a window that is there, and works, invisible to the eye and the mouse.
 pub fn veil(h: isize, on: bool) {
+    if !on {
+        LIFTED.store(h, SeqCst);
+    } else if LIFTED.load(SeqCst) == h {
+        LIFTED.store(0, SeqCst);
+    }
     unsafe {
         let w = hwnd(h);
         let extra = (WS_EX_LAYERED | WS_EX_TRANSPARENT).0 as isize;
@@ -987,6 +1049,232 @@ pub fn describe(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// More of it is on a screen than what is left of a window in the corner, and no picture of the screen lies on top.
+    fn in_sight(h: isize) -> bool {
+        unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+            unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
+            true.into()
+        }
+        let Some((x, y, w, t)) = bounds(h) else { return false };
+        let (cx, cy) = corner();
+        if x >= cx - 2 && y >= cy - 2 || w < 60 || t < 60 {
+            return false;
+        }
+        let mut all: Vec<HWND> = vec![];
+        let _ = unsafe { EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize)) };
+        let above = all.into_iter().take_while(|o| id(*o) != h);
+        !above.filter(|o| visible(id(*o)) && class(*o).eq_ignore_ascii_case("static")).filter_map(|o| bounds(id(o))).any(|(a, b, c, d)| a <= x && b <= y && a + c >= x + w && b + d >= y + t)
+    }
+    /// Windows of the browser that can be seen although they should not, whether they have a name yet or not: how long each time, and what was going on.
+    struct Watcher {
+        stop: std::sync::Arc<AtomicBool>,
+        step: std::sync::Arc<std::sync::Mutex<&'static str>>,
+        /// These may be seen.
+        meant: std::sync::Arc<std::sync::Mutex<Vec<isize>>>,
+        thread: std::thread::JoinHandle<Vec<(Duration, &'static str, String)>>,
+    }
+    impl Watcher {
+        fn new(known: Vec<isize>) -> Watcher {
+            let stop = std::sync::Arc::new(AtomicBool::new(false));
+            let step = std::sync::Arc::new(std::sync::Mutex::new("start"));
+            let meant = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+            let (s, at, may) = (stop.clone(), step.clone(), meant.clone());
+            let thread = std::thread::spawn(move || {
+                let meant = may;
+                let (mut out, mut since): (Vec<_>, HashMap<isize, Instant>) = (vec![], HashMap::new());
+                while !s.load(SeqCst) {
+                    for h in pages().into_iter().filter(|h| !known.contains(h)) {
+                        let up = visible(h) && !is_down(h) && !is_veiled(h) && !cloaked(hwnd(h)) && framed_page(h);
+                        let other = ["/other", "Something else"].iter().any(|t| title(h).contains(t));
+                        let seen = up && !other && !meant.lock().unwrap().contains(&h) && in_sight(h);
+                        if seen {
+                            since.entry(h).or_insert_with(Instant::now);
+                        } else if let Some(t) = since.remove(&h) {
+                            out.push((t.elapsed(), *at.lock().unwrap(), format!("{} {:?}", title(h), bounds(h))));
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                out.extend(since.into_iter().map(|(h, t)| (t.elapsed(), "end", title(h))));
+                out
+            });
+            Watcher { stop, step, meant, thread }
+        }
+        fn step(&self, s: &'static str) {
+            println!("{s}");
+            *self.step.lock().unwrap() = s;
+        }
+        fn end(self) -> Vec<(Duration, &'static str, String)> {
+            self.stop.store(true, SeqCst);
+            self.thread.join().unwrap()
+        }
+    }
+    fn until(what: &str, ms: u64, f: impl Fn() -> bool) {
+        let since = Instant::now();
+        while !f() {
+            assert!(since.elapsed() < Duration::from_millis(ms), "{what}: not after {ms} ms");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Everything that happens to the window of YouTube Music from one playlist to the next, with the real Edge and a page
+    /// that is only called like it. Nobody may see any of it. Needs a desktop and Edge.
+    #[test]
+    #[ignore]
+    fn no_playlist_flashes() {
+        let ours = |t: &str| smooth_core::songs::is_page(t) && !smooth_core::songs::among_tabs(t);
+        let dir = std::env::temp_dir().join(format!("ukishima-flash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // An address like that of a real page; the browser remembers its windows by it.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = server.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut c in server.incoming().flatten() {
+                use std::io::{Read, Write};
+                let mut b = [0u8; 2048];
+                let n = c.read(&mut b).unwrap_or(0);
+                let title = if String::from_utf8_lossy(&b[..n]).contains("GET /other") { "Something else" } else { "YouTube Music" };
+                let body = format!("<!doctype html><title>{title}</title><body style='background:#f00'>{title}");
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let (page, other) = (format!("http://{at}/music"), format!("http://{at}/other"));
+        let edge = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).exists())
+            .expect("Edge");
+        // With a profile that has it, the real app; it may not play anything there, but its window is what this is about.
+        let app = std::env::var_os("UKISHIMA_EDGE").map(std::path::PathBuf::from);
+        let profile = app.clone().unwrap_or(dir.join("profile"));
+        let page = match &app {
+            Some(_) => format!("--app-id={} --app-launch-url-for-shortcuts-menu-item=https://music.youtube.com/", smooth_core::songs::APP),
+            None => format!("--app={page}"),
+        };
+        let open = |what: &str| {
+            let args = format!("\"--user-data-dir={}\" --no-first-run --no-default-browser-check {what}", profile.display());
+            assert!(crate::util::run(edge, &args, false));
+        };
+        let first = pages();
+        let watch = Watcher::new(first.clone());
+        let come = |known: &[isize]| -> isize {
+            let find = || pages().into_iter().find(|h| !known.contains(h) && visible(*h) && ours(&title(*h)));
+            until("a window", 60_000, || find().is_some());
+            let h = find().unwrap();
+            println!("opened at {:?}", bounds(h));
+            // As the shell does as soon as it has found it.
+            veil(h, true);
+            to_corner(h);
+            h
+        };
+        let settled = |h: isize| until("down and as it was", 15_000, || is_down(h) && !is_veiled(h));
+
+        let home = (100, 100, 440, 600);
+        watch.step("somebody signs in, in a window that may be seen, and closes it");
+        open(&page);
+        let find = || pages().into_iter().find(|h| !first.contains(h) && visible(*h) && ours(&title(*h)));
+        until("the window to sign in", 60_000, || {
+            // It may be seen from the start.
+            watch.meant.lock().unwrap().extend(pages().into_iter().filter(|h| !first.contains(h)));
+            find().is_some()
+        });
+        let l = find().unwrap();
+        place(l, home);
+        std::thread::sleep(Duration::from_secs(1));
+        let last = bounds(l).unwrap();
+        close(l);
+        until("it is closed", 10_000, || !exists(l));
+
+        watch.step("the first playlist, in a new window behind a picture of the screen");
+        let first = pages();
+        veil_next(first.clone(), 0, ours);
+        let known = first.clone();
+        let (x, y, w, t) = last;
+        let cover = std::thread::spawn(move || {
+            let c = Cover::new((x - 40, y - 40, w + 80, t + 80), &[]).expect("a picture of the screen");
+            c.until_veiled(&known, ours);
+        });
+        std::thread::sleep(Duration::from_millis(400));
+        open(&page);
+        let a = come(&first);
+        println!("the last one was at {last:?}");
+        cover.join().unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        hand_over(a, home, None);
+        settled(a);
+
+        watch.step("another one, in the window that is there");
+        for _ in 0..3 {
+            wake(a);
+            std::thread::sleep(Duration::from_millis(800));
+            hand_over(a, home, None);
+            settled(a);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+
+        watch.step("again and again, faster than it can go down");
+        for ms in [0, 30, 120, 200, 290, 310, 350, 500, 700] {
+            wake(a);
+            std::thread::sleep(Duration::from_millis(150));
+            hand_over(a, home, None);
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+        settled(a);
+
+        watch.step("in a new window, and the old one goes");
+        let known = pages();
+        veil_next(known.clone(), 0, ours);
+        clear_the_way(a);
+        open(&page);
+        let b = come(&known);
+        std::thread::sleep(Duration::from_secs(3));
+        hand_over(b, home, Some(a));
+        settled(b);
+        until("the old one is gone", 10_000, || !exists(a));
+
+        watch.step("the music is stopped");
+        close_unseen(b);
+        until("it is closed", 10_000, || !exists(b));
+
+        watch.step("a new one after that");
+        let known = pages();
+        veil_next(known.clone(), 0, ours);
+        open(&page);
+        let c = come(&known);
+        std::thread::sleep(Duration::from_secs(3));
+        hand_over(c, home, None);
+        settled(c);
+        close_unseen(c);
+        until("it is closed", 10_000, || !exists(c));
+
+        watch.step("somebody opens something else meanwhile");
+        let known = pages();
+        veil_next(known.clone(), 0, ours);
+        open(&format!("--app={other}"));
+        let find = || pages().into_iter().find(|h| !known.contains(h) && visible(*h) && title(*h) == "Something else");
+        until("the other one", 30_000, || find().is_some());
+        let o = find().unwrap();
+        until("the other one can be seen again", 6000, || !is_veiled(o));
+        open(&page);
+        let c = come(&known);
+        std::thread::sleep(Duration::from_secs(1));
+        let seen = watch.end();
+        for (t, step, title) in &seen {
+            println!("{t:?} seen: {step} ({title})");
+        }
+        // Would it have been noticed?
+        let check = Watcher::new(known);
+        place(c, home);
+        std::thread::sleep(Duration::from_millis(300));
+        veil(c, false);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!check.end().is_empty(), "nobody was watching");
+        close_unseen(c);
+        until("it is closed", 10_000, || !exists(c));
+        close(o);
+        // Shorter than one picture of the screen.
+        assert!(seen.iter().all(|s| s.0 < Duration::from_millis(16)), "a window has flashed");
+    }
 
     #[test]
     fn a_window_shows_the_icon_it_was_given() {

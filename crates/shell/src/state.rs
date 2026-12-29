@@ -242,6 +242,8 @@ pub enum Act {
     Songs,
     /// YouTube Music: the window that is there, or a new one.
     Music,
+    /// Silence, and the window of YouTube Music goes.
+    StopMusic,
     Reveal(String),
     Copy(String),
     Town(Town),

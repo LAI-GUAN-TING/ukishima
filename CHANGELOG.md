@@ -2,6 +2,13 @@
 
 ## Ukishima 1.6 (2026-12-29)
 
+- A button that stops the music, next to the others on the bar. It closes YouTube Music as well.
+- YouTube Music no longer has an icon of its own on the bar while the music buttons are there. Settings → Home panel brings it back.
+- After searching in the window of YouTube Music, it goes down by itself as soon as a song has been picked. That can be turned off, too.
+- Whoever has YouTube Music as an app hears playlists there, also while a tab of Edge shows the same page.
+- An app of YouTube Music that was installed from Edge is found when another browser opens links.
+- Changing playlists very quickly, or shortly after the computer has started, no longer lets a window be seen for a moment.
+- Songs with "Edge" in their name no longer keep the window of YouTube Music asleep when a playlist is picked.
 - Ready for the extension from the store of Edge: Ukishima knows it as well as the one from the folder. It is not in the store yet, and
   whoever has loaded the one from the folder does not have to do anything.
 

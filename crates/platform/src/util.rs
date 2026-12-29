@@ -257,11 +257,12 @@ pub fn open_page(url: &str) -> bool {
     let browser = [("msedge", "msedge.exe"), ("chrome", "chrome.exe"), ("brave", "brave.exe")].into_iter().find(|b| id.starts_with(b.0));
     browser.is_some_and(|b| run(b.1, &format!("--app={url}"), false)) || open(url)
 }
-/// The same page in an app that was installed from that browser. Nothing tells whether that worked; no window comes if not.
-pub fn open_in_app(app: &str, url: &str) -> bool {
+/// The same page in an installed app. `from`: the browser it belongs to, if that is known, or else the one that opens links.
+/// Nothing tells whether that worked; no window comes if not.
+pub fn open_in_app(app: &str, from: Option<&str>, url: &str) -> bool {
     let choice = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice";
     let id = reg_text(HKEY_CURRENT_USER, choice, "ProgId").unwrap_or_default().to_lowercase();
-    let browser = if id.starts_with("chrome") { "chrome.exe" } else { "msedge.exe" };
+    let browser = from.unwrap_or(if id.starts_with("chrome") { "chrome.exe" } else { "msedge.exe" });
     run(browser, &format!("--app-id={app} --app-launch-url-for-shortcuts-menu-item={url}"), false)
 }
 pub fn run(target: &str, args: &str, admin: bool) -> bool {

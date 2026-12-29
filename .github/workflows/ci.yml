@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, 'try/**']
   pull_request:
 
 permissions:
@@ -56,6 +56,32 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cargo test --release --locked -p smooth-shell --test handover -- --include-ignored --nocapture
           if ($LASTEXITCODE) { exit 1 }
+      # Edge installs the real app by itself when it is told so this way.
+      - name: the app of YouTube Music
+        shell: powershell
+        run: |
+          $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+          New-Item $k -Force | Out-Null
+          Set-ItemProperty $k WebAppInstallForceList '[{"url":"https://music.youtube.com/","default_launch_container":"window","create_desktop_shortcut":false}]'
+          Set-ItemProperty $k HideFirstRunExperience 1 -Type DWord
+          $p = Join-Path $env:RUNNER_TEMP 'edge'
+          $e = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          & $e "--user-data-dir=$p" --no-first-run about:blank
+          foreach ($i in 1..30) {
+            Start-Sleep 2
+            $d = Get-ChildItem "$p\Default\Web Applications" -Recurse -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName
+            if ($d -match 'cinhimbnkkaeohfgghhklpknlkffjgod') { break }
+          }
+          $d
+          "UKISHIMA_EDGE=$p" >> $env:GITHUB_ENV
+      # Changing playlists with the real Edge: no window may be seen, not even for a moment.
+      - name: nothing flashes
+        shell: powershell
+        run: |
+          foreach ($i in 1..3) {
+            cargo test --release --locked -p smooth-platform no_playlist_flashes -- --include-ignored --nocapture
+            if ($LASTEXITCODE) { exit 1 }
+          }
       # How it looks, drawn from made-up data.
       - name: pictures
         shell: cmd

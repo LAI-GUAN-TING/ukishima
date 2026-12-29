@@ -95,6 +95,50 @@ pub fn in_edge(app: &str, only_music: bool) -> bool {
     let app = app.to_lowercase();
     app.contains("music.youtube") || app.contains(APP) || only_music && app.contains("msedge")
 }
+/// Where a playlist is to play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// In the window that is there, with the help of the extension.
+    There,
+    /// In a new window of the installed app.
+    App,
+    /// In a new window of the browser, because there is no app.
+    Browser,
+}
+/// `extension`: it can be reached. `installed`: YouTube Music is an app here. `window`: it has a window of its own, which is
+/// not one of the tabs of a browser. The extension would also take a tab, and whoever has the app does not want to hear it
+/// from there.
+pub fn way(extension: bool, installed: bool, window: bool) -> Way {
+    match (extension, installed, window) {
+        (true, _, true) | (true, false, _) => Way::There,
+        (_, true, _) => Way::App,
+        _ => Way::Browser,
+    }
+}
+/// The browser an installed app belongs to, by its id and the program behind it. The one that opens links may be another.
+pub fn browser_of(id: &str, target: &str) -> Option<&'static str> {
+    let (id, target) = (id.to_lowercase(), target.to_lowercase());
+    let of = |file: &str, prefix: &str| target.contains(file) || id.starts_with(prefix) && id.contains("_crx_");
+    if of("msedge", "msedge") || id.starts_with("music.youtube.com-") && id.ends_with("!app") {
+        // Only Edge makes packages of them.
+        Some("msedge.exe")
+    } else if of("chrome_proxy.exe", "chrome") || of("\\chrome.exe", "chrome") {
+        Some("chrome.exe")
+    } else if of("brave", "brave") {
+        Some("brave.exe")
+    } else {
+        None
+    }
+}
+/// Whether somebody has picked another song in the page, rather than the last one having come to its end. `was`: its title,
+/// whether it was playing, and how many seconds of it were left, if that is known.
+pub fn picked(was: Option<(&str, bool, Option<f64>)>, now: (&str, bool)) -> bool {
+    let (title, plays) = now;
+    if title.is_empty() || !plays {
+        return false;
+    }
+    was.is_none_or(|(old, played, left)| old != title && left.map_or(!played, |s| s > 4.0))
+}
 /// More than this do not fit in the panel.
 pub const MOST: usize = 15;
 
@@ -197,6 +241,45 @@ mod tests {
         for t in ["LAI-GUAN-TING/ukishima: 內建 YouTube Music 選歌面板 - 個人 - Microsoft\u{200b} Edge", "How to use YouTube Music", ""] {
             assert!(!is_page(t), "{t}");
         }
+    }
+    #[test]
+    fn whoever_has_the_app_hears_it_there() {
+        assert_eq!(way(true, true, true), Way::There);
+        // The extension would take the tab of an ordinary browser window.
+        assert_eq!(way(true, true, false), Way::App);
+        assert_eq!(way(false, true, true), Way::App);
+        assert_eq!(way(false, true, false), Way::App);
+        assert_eq!(way(true, false, false), Way::There);
+        assert_eq!(way(true, false, true), Way::There);
+        assert_eq!(way(false, false, true), Way::Browser);
+    }
+    #[test]
+    fn the_browser_of_the_app() {
+        let app = "cinhimbnkkaeohfgghhklpknlkffjgod";
+        assert_eq!(browser_of("music.youtube.com-5929F88F_abc123!App", ""), Some("msedge.exe"));
+        assert_eq!(browser_of(&format!("MSEdge._crx__{app}"), ""), Some("msedge.exe"));
+        assert_eq!(browser_of("x", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge_proxy.exe"), Some("msedge.exe"));
+        assert_eq!(browser_of(&format!("Chrome._crx_{app}"), ""), Some("chrome.exe"));
+        assert_eq!(browser_of("x", r"C:\Program Files\Google\Chrome\Application\chrome_proxy.exe"), Some("chrome.exe"));
+        assert_eq!(browser_of("x", r"C:\Program Files\Other\other.exe"), None);
+        assert_eq!(browser_of("", ""), None);
+    }
+    #[test]
+    fn a_song_that_was_picked() {
+        assert!(picked(None, ("a", true)));
+        assert!(picked(Some(("a", false, Some(100.0))), ("b", true)));
+        assert!(picked(Some(("a", true, Some(100.0))), ("b", true)));
+        // The next one of the list.
+        assert!(!picked(Some(("a", true, Some(0.5))), ("b", true)));
+        // It may say that it has stopped before the next one begins.
+        assert!(!picked(Some(("a", false, Some(0.5))), ("b", true)));
+        assert!(picked(Some(("a", false, None)), ("b", true)));
+        // Nobody knows.
+        assert!(!picked(Some(("a", true, None)), ("b", true)));
+        // The same goes on.
+        assert!(!picked(Some(("a", false, Some(9.0))), ("a", true)));
+        assert!(!picked(None, ("a", false)));
+        assert!(!picked(None, ("", true)));
     }
     #[test]
     fn films_are_not_music() {

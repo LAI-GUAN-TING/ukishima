@@ -14,7 +14,7 @@ use smooth_core::config::{Config, DiskShows, Edge, Glass, Hide, Island, MotionSp
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{ours, tr};
 use smooth_core::release::{Memory, Version};
-use smooth_core::songs::{Order, Song};
+use smooth_core::songs::{in_edge, way, Order, Song, Way};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -80,6 +80,8 @@ pub enum Tick {
     Trim,
     /// Where has the window of YouTube Music got to?
     Song,
+    /// A song was picked in its window, which can go down now.
+    Tidy,
     /// The pointer has rested on the picture of a window.
     Peek,
     /// Time to stop the music.
@@ -193,6 +195,8 @@ struct Opening {
     next: Option<Song>,
     /// A window that was there before and had to be woken up: where it opens.
     home: Option<(i32, i32, i32, i32)>,
+    /// The music was stopped before its window came. That goes as soon as it is there.
+    drop: bool,
 }
 impl Opening {
     fn new() -> Opening {
@@ -212,6 +216,7 @@ impl Opening {
             ask: None,
             next: None,
             home: None,
+            drop: false,
         }
     }
 }
@@ -260,6 +265,12 @@ pub struct App {
     passing: Option<Passing>,
     /// The window of YouTube Music that was opened from here.
     pub ytm: Option<isize>,
+    /// It was brought up to look for a song, and since when.
+    pub looking: Option<(isize, Instant)>,
+    /// The last song that was heard, and since when there has been none at all.
+    sang: (Option<media::Track>, Option<Instant>),
+    /// The buttons of the bar went on to another song.
+    pub skipped: Option<Instant>,
     /// Where one of these windows was last seen, for that is where the browser opens the next.
     ytm_at: Option<(i32, i32, i32, i32)>,
     edge: os::edge::Edge,
@@ -408,6 +419,9 @@ impl App {
             before: 0,
             passing: None,
             ytm,
+            looking: None,
+            sang: (None, None),
+            skipped: None,
             ytm_at: std::fs::read_to_string(file("ytm-at")).ok().and_then(|s| serde_json::from_str(&s).ok()),
             edge,
             asked: 0,
@@ -762,6 +776,11 @@ impl App {
                 }
             }
             Tick::Song => self.song_window(),
+            Tick::Tidy => {
+                if let Some((h, _)) = self.looking.take().filter(|l| wins::exists(l.0) && !wins::is_down(l.0)) {
+                    wins::minimize(h);
+                }
+            }
             Tick::Sleep => {
                 // From here on it gets quieter, and stops at the time that was asked for.
                 if self.st.track.as_ref().is_some_and(|t| t.playing) {
@@ -1088,7 +1107,10 @@ impl App {
     /// Play it: in the window of YouTube Music that is there, if the extension in Edge can do that, or else in a new one.
     pub fn play_song(&mut self, s: Song) {
         let (key, name) = (s.key().to_string(), s.name.clone());
-        if !self.edge.there() {
+        self.looking = None;
+        let coming = self.song.as_ref().is_some_and(|o| o.key.is_some() && o.ask.is_none() && o.window.is_none() && !o.drop);
+        let way = way(self.edge.there(), self.installed(), self.own_page().is_some());
+        if way != Way::There && !(coming && self.edge.there()) {
             return self.open_song(s.address(), Some((key, name)));
         }
         self.st.from = None;
@@ -1104,7 +1126,7 @@ impl App {
             return self.open_song(s.address(), Some((key, name)));
         }
         let was = self.st.track.as_ref().map_or(String::new(), |t| t.title.clone());
-        let mut o = self.song.take().filter(|o| o.key.is_some()).unwrap_or_else(Opening::new);
+        let mut o = self.song.take().filter(|o| o.key.is_some() && !o.drop).unwrap_or_else(Opening::new);
         (o.key, o.was, o.plays, o.since) = (Some(key), was, None, Instant::now());
         o.ask = Some((self.asked, s, Instant::now()));
         self.song = Some(o);
@@ -1179,7 +1201,7 @@ impl App {
             let (key, name) = (s.key().to_string(), s.name.clone());
             return self.open_song(s.address(), Some((key, name)));
         }
-        let page = self.song.as_ref().and_then(|o| o.window).or_else(song_page);
+        let page = self.song.as_ref().and_then(|o| o.window).or_else(|| self.own_page());
         self.reveal();
         self.close(false);
         self.dirty |= topic::MEDIA;
@@ -1225,8 +1247,8 @@ impl App {
             wins::hold_front(true);
         }
         // As an app of its own it has a say of its own about what plays, apart from the rest of the browser.
-        // Right after the start the list of apps is still being read. Then what was true the last time counts.
-        let installed = self.st.apps.iter().any(|a| a.name == "YouTube Music") || self.st.apps.is_empty() && (self.st.cfg.home.app || os::apps::shortcut("YouTube Music"));
+        let installed = self.installed();
+        let from = self.st.apps.iter().find(|a| a.name == YTM).and_then(|a| smooth_core::songs::browser_of(&a.id, &a.target));
         if !installed && play.is_some() && !self.st.cfg.home.played {
             self.say(
                 ours("Better as an app", "建議裝成應用程式", "建议装成应用"),
@@ -1259,7 +1281,7 @@ impl App {
                 wins::clear_the_way(h);
             }
             if installed {
-                util::open_in_app(smooth_core::songs::APP, &url);
+                util::open_in_app(smooth_core::songs::APP, from, &url);
             } else {
                 util::open_page(&url);
             }
@@ -1269,6 +1291,64 @@ impl App {
         });
         self.dirty |= topic::MEDIA;
         self.later(Tick::Song, 15);
+    }
+    /// YouTube Music is an app here. Right after the start the list of apps is still being read. Then what was true the last
+    /// time counts.
+    pub fn installed(&self) -> bool {
+        let st = &self.st;
+        st.apps.iter().any(|a| a.name == YTM) || st.apps.is_empty() && (st.cfg.home.app || os::apps::shortcut(YTM))
+    }
+    /// The window that YouTube Music has for itself. A tab of the browser is none.
+    fn own_page(&self) -> Option<isize> {
+        self.ytm.filter(|h| wins::visible(*h) && is_ytm(&wins::title(*h))).or_else(song_page)
+    }
+    /// Silence. YouTube Music is closed as well; without its icon on the bar nobody else would do that.
+    pub fn stop_music(&mut self) {
+        let _ = self.to.media.send(media::Cmd::Pause);
+        let st = &mut self.st;
+        if let Some(t) = &mut st.track {
+            (t.position, t.at, t.playing) = (t.now(), Instant::now(), false);
+        }
+        // Another player is left alone.
+        let theirs = st.track.as_ref().is_some_and(|t| {
+            let app = t.app.to_lowercase();
+            !in_edge(&app, st.cfg.home.only_music) && !(st.cfg.home.only_music && (app.contains("chrome") || app.contains("brave")))
+        });
+        st.sleep = None;
+        self.cancel(Tick::Sleep);
+        if let Some((loud, _)) = self.fade.take().filter(|f| f.0 > 0.0) {
+            let _ = self.to.audio.send(audio::Cmd::Volume(loud));
+        }
+        let mut go: Vec<isize> = vec![];
+        let coming = self.song.take().filter(|o| o.key.is_some());
+        if !theirs || coming.is_some() {
+            go.extend(self.own_page());
+        }
+        if let Some(mut o) = coming {
+            wins::hold_front(false);
+            go.extend(o.window);
+            go.extend(o.old.take());
+            if o.opened && o.window.is_none() {
+                (o.ask, o.next, o.drop) = (None, None, true);
+                self.song = Some(o);
+                self.later(Tick::Song, 15);
+            }
+        }
+        (self.st.opening, self.looking, self.sang) = (None, None, (None, None));
+        self.dirty |= topic::MEDIA;
+        go.sort_unstable();
+        go.dedup();
+        if go.is_empty() {
+            return;
+        }
+        (self.ytm, self.st.hushed, self.st.from) = (None, None, None);
+        self.asked = self.asked.wrapping_add(1);
+        self.edge.leave(self.asked);
+        util::thread("stop", move || {
+            // Not while it can still be heard.
+            std::thread::sleep(Duration::from_millis(300));
+            go.into_iter().filter(|h| wins::exists(*h)).for_each(wins::close_unseen);
+        });
     }
     /// Whatever is still kept out of sight can be seen again.
     pub fn reveal(&mut self) {
@@ -1288,6 +1368,17 @@ impl App {
     fn song_window(&mut self) {
         let Some(mut o) = self.song.take() else { return };
         let hide = o.key.is_some();
+        if o.drop {
+            match wins::pages().into_iter().find(|h| !o.known.contains(h) && wins::visible(*h) && is_ytm(&wins::title(*h))) {
+                Some(h) => wins::close_unseen(h),
+                None if o.since.elapsed() < Duration::from_secs(30) => {
+                    self.song = Some(o);
+                    self.after(Tick::Song, 15);
+                }
+                None => {}
+            }
+            return;
+        }
         if let Some((_, _, since)) = &o.ask {
             if let Some(t) = o.plays {
                 // Windows tells a little later what it is.
@@ -1311,7 +1402,7 @@ impl App {
                 let quiet = !self.st.track.as_ref().is_some_and(|t| t.playing);
                 if o.window.is_none() && since.elapsed() > Duration::from_millis(if quiet { 300 } else { 2000 }) {
                     // Not one that can be seen, nor a whole browser with a tab of it.
-                    o.window = song_page().filter(|h| wins::is_down(*h) && !wins::title(*h).contains("Edge"));
+                    o.window = self.own_page().filter(|h| wins::is_down(*h));
                     o.home = o.window.and_then(wins::wake);
                 }
                 self.song = Some(o);
@@ -1344,6 +1435,7 @@ impl App {
                 let _ = std::fs::write(file("ytm"), h.to_string());
                 if !hide {
                     self.beside_bar(h);
+                    self.looking = Some((h, Instant::now()));
                     return;
                 }
                 wins::veil(h, true);
@@ -1381,7 +1473,8 @@ impl App {
             if o.plays.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) {
                 if let Some(h) = o.window {
                     self.st.hushed = Some(h);
-                    if let Some(home) = o.home.or_else(|| self.beside()) {
+                    // Fetched while it was still on its way down, it would open where nobody finds it.
+                    if let Some(home) = o.home.filter(|r| !wins::in_corner(*r)).or_else(|| self.beside()) {
                         wins::hand_over(h, home, o.old.filter(|h| wins::exists(*h)));
                     }
                 }
@@ -1430,6 +1523,29 @@ impl App {
                     ours("Open it from Start once, then pick the playlist again", "請從開始功能表打開它一次，再選歌單", "请从开始菜单打开它一次，再选歌单"),
                 );
             }
+        }
+    }
+    /// Whoever looked for a song in the window of YouTube Music and has picked one is done with it.
+    fn found_song(&mut self) {
+        let Some(t) = &self.st.track else {
+            self.sang.1.get_or_insert_with(Instant::now);
+            return;
+        };
+        if self.sang.1.take().is_some_and(|s| s.elapsed() > Duration::from_secs(5)) {
+            self.sang.0 = None;
+        }
+        let was = self.sang.0.as_ref().map(|t| (t.title.as_str(), t.playing, (t.duration > 0.0).then(|| t.duration - t.now())));
+        let found = smooth_core::songs::picked(was, (&t.title, t.playing));
+        // While the next one is still loading, the last one counts.
+        if t.playing || self.sang.0.as_ref().is_some_and(|s| s.title == t.title) {
+            self.sang.0 = Some(t.clone());
+        }
+        let Some((h, _)) = self.looking.filter(|_| found && self.st.cfg.home.tidy && !self.waiting(Tick::Tidy)) else { return };
+        // The buttons of the bar do the same, and then somebody may still be looking.
+        let skipped = self.skipped.is_some_and(|s| s.elapsed() < Duration::from_secs(4));
+        if !skipped && wins::root_owner(wins::foreground()) == h {
+            // Long enough to see that it was the right one.
+            self.later(Tick::Tidy, 900);
         }
     }
     /// Keep in mind where the browser opens the next window of YouTube Music.
@@ -1542,6 +1658,7 @@ impl App {
                 if other {
                     self.ask_order();
                 }
+                self.found_song();
                 self.learn_cover();
                 self.lyrics();
             }
@@ -2061,6 +2178,10 @@ impl App {
         if self.st.hushed.is_some_and(|h| list.iter().any(|w| w.hwnd == h && !w.minimized)) && self.song.is_none() {
             self.st.hushed = None;
         }
+        if self.looking.is_some_and(|(h, since)| since.elapsed() > Duration::from_secs(3) && !list.iter().any(|w| w.hwnd == h && !w.minimized)) {
+            self.looking = None;
+        }
+        let own = self.ytm;
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
@@ -2077,7 +2198,11 @@ impl App {
             });
             owner.insert(w.hwnd, id);
         }
-        let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
+        // The music buttons stand for YouTube Music, so its icon is not there as well.
+        let quiet = !st.cfg.home.icon && st.cfg.bar.order.contains(&Island::Music);
+        let pairs: Vec<(isize, String)> = list.iter().filter(|w| !quiet || own != Some(w.hwnd) && !is_ytm(&w.title)).map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
+        let mut hidden = st.cfg.bar.hidden_apps.clone();
+        hidden.extend(st.apps.iter().filter(|a| quiet && a.name == YTM).map(|a| a.id.clone()));
         let pins = st.pins().to_vec();
         if st.cfg.bar.pins.is_none() && self.pins_were != pins {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
@@ -2085,7 +2210,7 @@ impl App {
             smooth_core::tasks::pins_first(&mut st.order, &pins);
             self.pins_were.clone_from(&pins);
         }
-        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &hidden);
         for id in owner.values() {
             if id.contains(":\\") && !st.apps.iter().any(|a| a.id == *id) && !st.names.contains_key(id) {
                 st.names.insert(id.clone(), util::file_stem(id));
@@ -2925,7 +3050,7 @@ impl App {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
-        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
+        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps || was.home.icon != now.home.icon || was.bar.order != now.bar.order {
             self.windows();
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
@@ -3004,6 +3129,8 @@ impl App {
     }
 }
 
+/// What Windows calls the app.
+const YTM: &str = "YouTube Music";
 /// How long the music takes to fade away at bedtime.
 pub const FADE: Duration = Duration::from_secs(30);
 
@@ -3011,7 +3138,7 @@ pub const FADE: Duration = Duration::from_secs(30);
 fn song_page() -> Option<isize> {
     wins::pages().into_iter().find(|h| wins::visible(*h) && is_ytm(&wins::title(*h)))
 }
-fn is_ytm(title: &str) -> bool {
+pub fn is_ytm(title: &str) -> bool {
     smooth_core::songs::is_page(title) && !smooth_core::songs::among_tabs(title)
 }
 

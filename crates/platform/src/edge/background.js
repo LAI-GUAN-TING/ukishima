@@ -48,6 +48,12 @@ async function hear(p, m) {
     });
     return;
   }
+  if (m.do === "leave") {
+    // Its window is about to be closed, and nobody would see the question whether to leave the page.
+    const t = await page().catch(() => null);
+    if (t && !t.discarded) await run(t.id, quiet, []).catch(() => null);
+    return;
+  }
   if (m.do !== "play") return;
   const video = ID.test(m.video) ? m.video : "";
   const list = ID.test(m.list) ? m.list : "";

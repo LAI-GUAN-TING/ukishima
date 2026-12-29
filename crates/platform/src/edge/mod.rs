@@ -184,6 +184,11 @@ impl Edge {
         let m = serde_json::json!({ "do": "play", "n": n, "video": video, "list": list });
         self.there() && self.pipe.as_ref().is_some_and(|p| p.write(&m.to_string()))
     }
+    /// The window of the page is going to be closed: it is not to ask whether that is meant.
+    pub fn leave(&self, n: u32) -> bool {
+        let m = serde_json::json!({ "do": "leave", "n": n });
+        self.there() && self.pipe.as_ref().is_some_and(|p| p.write(&m.to_string()))
+    }
     /// Ask how it goes on after this song, and change what is given first. An extension from before 1.5 says nothing.
     pub fn order(&self, n: u32, to: Order) -> bool {
         let m = serde_json::json!({ "do": "order", "n": n, "shuffle": to.shuffle, "repeat": to.repeat.map(Repeat::word) });

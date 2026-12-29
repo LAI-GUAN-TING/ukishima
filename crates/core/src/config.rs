@@ -237,6 +237,10 @@ pub struct Home {
     pub played: bool,
     /// YouTube Music is an app of its own here, as far as is known.
     pub app: bool,
+    /// The app of YouTube Music has its icon on the bar, although the music buttons are there.
+    pub icon: bool,
+    /// The window for searching goes down as soon as a song has been picked in it.
+    pub tidy: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -380,6 +384,8 @@ impl Default for Home {
             sung: true,
             played: false,
             app: false,
+            icon: false,
+            tidy: true,
         }
     }
 }
