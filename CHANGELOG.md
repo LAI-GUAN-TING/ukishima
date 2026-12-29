@@ -1,6 +1,6 @@
 # Changes
 
-## Next version
+## Ukishima 1.5 (2026-12-29)
 
 - Shuffle and repeat in the song panel and on the home panel. YouTube Music needs the extension in Edge for it, and Edge has to be started
   again once to get its new version. Other players work if they let Windows change it. A button that the player does not offer is not shown.

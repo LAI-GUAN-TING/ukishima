@@ -1,4 +1,4 @@
-# Ukishima（浮島）1.4：安全與改動
+# Ukishima（浮島）1.5：安全與改動
 
 以 [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0（commit f8599a8）修改，2026-12-29。授權同原作：GPL-3.0。與原作者無關，不是官方版本。
 
