@@ -162,8 +162,8 @@ pub struct General {
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
-    /// Ask GitHub for new versions.
-    pub updates: bool,
+    /// Ask GitHub once a day whether there is a new version. It had another name in Smooth, where it was on by itself.
+    pub news: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -253,6 +253,8 @@ pub struct Home {
     pub mixes: bool,
     /// The line being sung, in the bar.
     pub sung: bool,
+    /// A playlist has played once, so the hint about signing in has done its duty.
+    pub played: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -335,7 +337,7 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: false,
             welcomed: false,
-            updates: false,
+            news: false,
         }
     }
 }
@@ -395,6 +397,7 @@ impl Default for Home {
             songs: vec![],
             mixes: false,
             sung: true,
+            played: false,
         }
     }
 }
@@ -474,7 +477,6 @@ impl Config {
     }
     /// Safe build: what was taken out stays off, and addresses that would be refused are not kept.
     fn hold_off(&mut self) {
-        self.general.updates = false;
         self.feeds.calendars.retain(|u| u.starts_with(crate::allow::CALENDAR) || u.starts_with("sealed:"));
         self.ai.sources.retain(|s| !s.starts_with("http"));
     }
@@ -531,7 +533,7 @@ mod tests {
         let c = Config::parse(
             "[general]\nupdates = true\nwin_key = true\n[feeds]\ncalendars = [\"https://a.example/x.ics\", \"https://calendar.google.com/calendar/ical/a/basic.ics\"]\n[ai]\nsources = [\"https://a.example/x.json\"]",
         );
-        assert!(!c.general.updates && c.general.win_key);
+        assert!(!c.general.news && c.general.win_key);
         assert_eq!(c.feeds.calendars, ["https://calendar.google.com/calendar/ical/a/basic.ics"]);
         assert!(c.ai.sources.is_empty());
         let d = Config::default();

@@ -124,6 +124,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The search in the settings.
+    Settings,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -247,8 +249,6 @@ pub enum Act {
     Set(Change),
     Autostart(bool),
     Claude(Claude),
-    /// Ask for a new version now.
-    Update,
     ColorPicker,
     Quit,
     RestartExplorer,
@@ -317,18 +317,12 @@ pub enum Stage {
     #[default]
     Rest,
     Looking,
-    Fetching(f32),
-    /// In place; this copy is about to end.
-    Ready,
     Failed(String),
 }
 impl Update {
     /// A version newer than this one.
     pub fn newer(&self) -> Option<&Release> {
         self.release.as_ref().filter(|r| r.version > Version::own())
-    }
-    pub fn busy(&self) -> bool {
-        matches!(self.stage, Stage::Fetching(_) | Stage::Ready)
     }
 }
 
@@ -483,6 +477,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// There is a report of a crash in the folder of this program.
+    pub crashed: bool,
 }
 
 impl State {
@@ -577,6 +573,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            crashed: false,
         }
     }
     pub fn today(&self) -> Date {

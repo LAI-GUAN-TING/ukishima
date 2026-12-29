@@ -45,6 +45,19 @@ pub fn set_autostart(on: bool) -> Done {
     }
 }
 
+/// The folder has been moved: starting with Windows still leads to where it was. Another copy that is really there is left
+/// alone, and so is what was switched off in the Task Manager.
+pub fn follow_autostart() {
+    if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|v| lost(&v, &exe())) {
+        let _ = util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()));
+    }
+}
+/// Whether this entry starts something that is not there any more.
+fn lost(entry: &str, own: &Path) -> bool {
+    let p = Path::new(entry.trim().trim_matches('"'));
+    p != own && !p.exists()
+}
+
 /// This program was called Smooth before. Its settings come along, and so does starting with Windows. What was there stays.
 pub fn move_in() {
     let new = util::data_dir();
@@ -326,8 +339,17 @@ pub fn claude_line() {
 
 #[cfg(test)]
 mod tests {
-    use super::copy;
+    use super::{copy, lost};
     use std::path::Path;
+
+    #[test]
+    fn follows_only_what_is_gone() {
+        let own = std::env::current_exe().unwrap();
+        let there = own.parent().unwrap();
+        assert!(lost("\"C:\\No Such Folder\\ukishima.exe\"", &own));
+        assert!(!lost(&format!("\"{}\"", own.display()), &own));
+        assert!(!lost(&there.display().to_string(), &own));
+    }
 
     #[test]
     fn knows_which_copy_a_status_line_runs() {

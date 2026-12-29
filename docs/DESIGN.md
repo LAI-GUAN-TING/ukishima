@@ -1,6 +1,6 @@
 # How Smooth works
 
-> From Smooth 0.6.0, on which Ukishima is based. The updater described here was removed; [SAFE.md](../SAFE.md) says what else is different.
+> From Smooth 0.6.0, on which Ukishima is based. The updater described here was removed, only the question whether there is a new version is left, and that is off by default; [SAFE.md](../SAFE.md) says what else is different.
 
 This is the map: what the parts are, which rules hold them together, and the reasons that cannot be read from the code.
 
@@ -243,23 +243,11 @@ process means nothing. An app counts as gone when its entry is, and only then do
 
 ## Updating
 
-`shell/update.rs` does it, `core/release.rs` reads what GitHub says. Smooth looks for a new version 40 seconds after it starts and every six hours, and tells about each
-version once. It never installs anything by itself.
+`shell/update.rs` asks, `core/release.rs` reads what GitHub says. It is off by default. Once turned on, it asks 40 seconds after the start and then once a
+day, and tells about each version once. It never fetches or installs anything: the button opens the page of the releases in the browser, at an address
+that is written down in the program and not taken from the answer.
 
-A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
-SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
-against somebody who can publish releases here; that would take a signature.
-
-A running program cannot be overwritten, but it can be renamed. So:
-
-1. The download goes next to the program as `smooth.new.exe`, and has to answer `--version` with `Smooth x.y.z`, the version it was announced as.
-   A file for another processor, or one that a virus scanner took away, fails here, while nothing has changed yet.
-2. The program is renamed to `smooth.old.exe`, the new one to `smooth.exe`.
-3. `smooth.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
-   windows by then, the names are changed back, the old version starts, and says what happened.
-4. The new copy deletes `smooth.old.exe` once that is over.
-
-So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
+A release counts if it is neither a draft nor a preview and its number (`v1.2` or `v1.2.3`) is higher.
 
 GitHub answers “not found” for a repository that is not public. In that case Smooth asks `gh`, GitHub's own command line tool, if it is installed;
 it signs in by itself, and Smooth never sees a token.
@@ -274,7 +262,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
-| `timer.json` | there only during an update: the timer that was running |
+| `timer.json` | there only between two runs: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
 | `claude.json` | the last plan limits Claude Code reported |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
@@ -285,7 +273,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

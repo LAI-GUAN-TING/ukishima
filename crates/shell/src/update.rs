@@ -1,14 +1,13 @@
-//! Safe build: nothing is looked for, fetched or replaced. A new version is one you build yourself.
+//! Is there a new version? Only asked: nothing is fetched or replaced. Whoever wants it opens the page.
 use crate::jobs::{Link, Msg};
-use smooth_core::i18n::tr;
-use smooth_core::release::Release;
+use smooth_core::release::{read, Release, ASK};
+use smooth_platform::{util::thread, web};
 use std::path::{Path, PathBuf};
 
 /// What came of looking for a new version.
-#[allow(dead_code)]
 pub enum Answer {
     Newest(Release),
-    /// There is no release, or none this program could use.
+    /// There is no release.
     Nothing,
     Silence,
 }
@@ -27,8 +26,11 @@ pub fn clean_beside(exe: &Path) {
     }
 }
 pub fn look(link: &Link) {
-    link.send(Msg::Release(Answer::Nothing));
-}
-pub fn fetch(link: &Link, _: Release, _: bool) {
-    link.send(Msg::Updated(Err(tr("That did not work").into())));
+    let link = link.clone();
+    thread("version", move || {
+        link.send(Msg::Release(match web::get(ASK) {
+            Ok(t) => read(&t).map_or(Answer::Nothing, Answer::Newest),
+            Err(_) => Answer::Silence,
+        }))
+    });
 }

@@ -130,12 +130,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "code" => What::Code,
-        "update" | "updating" | "updated" | "stuck" => {
+        "update" | "updated" | "stuck" => {
             st.update = new_version(name != "updated");
-            match name {
-                "updating" => st.update.stage = Stage::Fetching(0.46),
-                "stuck" => st.update.stage = Stage::Failed(tr("What arrived is not what was published").into()),
-                _ => {}
+            if name == "stuck" {
+                st.update = Update { stage: Stage::Failed(tr("GitHub does not answer").into()), ..Default::default() };
             }
             What::Update
         }
@@ -162,7 +160,18 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
+        "settings-search" => {
+            // A word that is there in every language.
+            st.drafts.insert(Field::Settings, TextBox::new("youtube"));
+            What::Settings(Page::General)
+        }
+        "songs-first" => {
+            (st.track, st.cover, st.backdrop) = (None, None, None);
+            st.cfg.home.played = false;
+            What::Widget(Island::Music)
+        }
         "about" => {
+            st.crashed = true;
             st.update = new_version(true);
             What::Settings(Page::About)
         }
@@ -429,14 +438,14 @@ fn new_version(newer: bool) -> Update {
     let item = |t: &str| Note::Item(t.into());
     let notes = vec![
         Note::Head("New".into()),
-        item("Ukishima updates itself: the pill tells when there is a new version, one click brings it."),
+        item("Settings have a search."),
         item("Windows can be moved to another screen by dragging their preview."),
         Note::Head("Better".into()),
         item("Alt+Tab lays windows out wider than tall."),
         item("Notifications show the picture of whoever wrote."),
     ];
     let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
-    let release = Release { version, notes, url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
+    let release = Release { version, notes };
     Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
 }
 

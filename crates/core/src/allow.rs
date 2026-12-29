@@ -19,6 +19,8 @@ pub fn may_ask(host: &str, port: u16, path: &str) -> bool {
             let user = path.strip_prefix("/users/").and_then(|p| p.strip_suffix("/contributions")).unwrap_or("");
             !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         }
+        // The number of the newest version, and nothing else there.
+        "api.github.com" => path == "/repos/LAI-GUAN-TING/ukishima/releases/latest",
         _ => false,
     }
 }
@@ -38,6 +40,9 @@ mod tests {
         for (h, port, p) in [
             ("example.com", 443, "/"),
             ("api.github.com", 443, "/repos/fursonek/smooth/releases/latest"),
+            ("api.github.com", 443, "/repos/LAI-GUAN-TING/ukishima/releases/assets/1"),
+            ("api.github.com", 443, "/user"),
+            ("github.com", 443, "/LAI-GUAN-TING/ukishima/releases/download/v1.0/Ukishima.zip"),
             ("github.com", 443, "/fursonek/smooth/releases/download/v0.6.0/smooth.exe"),
             ("github.com", 443, "/users/a/b/contributions"),
             ("github.com", 443, "/users/../x/contributions"),

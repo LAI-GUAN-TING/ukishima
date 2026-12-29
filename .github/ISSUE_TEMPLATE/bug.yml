@@ -1,0 +1,37 @@
+name: 回報問題 / Report a problem
+description: 用中文或英文都可以。Chinese or English, both are fine.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 發生什麼事？ / What happened?
+      description: 做了什麼、看到什麼、原本以為會怎樣。What you did, what you saw, what you expected.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ukishima 版本 / Version
+      description: 設定 → 關於。Settings → About.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本 / Windows version
+      description: 按 Win+R，輸入 winver。Press Win+R and type winver.
+      placeholder: Windows 11 25H2 (26200.1234)
+  - type: input
+    id: screens
+    attributes:
+      label: 螢幕 / Screens
+      description: 幾個螢幕、解析度和縮放比例。How many, their resolution and scaling.
+      placeholder: 2 × 1920×1080, 125%
+  - type: textarea
+    id: more
+    attributes:
+      label: 截圖或 crash.txt / Screenshot or crash.txt
+      description: |
+        自己關掉時，附上 `%LOCALAPPDATA%\Ukishima\crash.txt`。這裡是公開的：貼上前先看一遍，不要附上同一個資料夾的其他檔案。
+        If it closed by itself, add that crash.txt. This page is public: look through it first, and do not add the other files of that folder.

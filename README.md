@@ -9,7 +9,7 @@
 ## 特色
 
 **安全**
-- 只能連到[固定的幾個網址](SAFE.md#能連的地方設定了才會連)，其他在連線前就擋下。沒有遙測，沒有自動更新。
+- 只能連到[固定的幾個網址](SAFE.md#能連的地方設定了才會連)，其他在連線前就擋下。沒有遙測，也不會自己下載更新。
 - 剪貼簿、行事曆和網址用 Windows DPAPI 加密後才存檔。
 - 會接管系統按鍵、讀通知或讀剪貼簿的功能，預設都是關的。
 
@@ -53,19 +53,29 @@
 
 1. 用 Edge 打開 [YouTube Music](https://music.youtube.com) 並登入你的 Google 帳號。Ukishima 看不到你的密碼。
 2. 建議把它裝成應用程式：Edge 右上角「⋯」→「更多工具」→「應用程式」→「將此網站安裝為應用程式」。這樣音樂和你看的其他影片會分開。
-3. 按工具列上的 ♪，選一個歌單。第一次要等 Edge 開啟，會久一點。
+3. 按工具列上的 ♪，選一個歌單。還沒登入的話，面板上方有「登入」按鈕。第一次要等 Edge 開啟，會久一點。
 
 看不到 ♪ 的話，到設定 → 工具列 → 打開「音樂」。想看歌詞，到設定 → 首頁 → 打開「歌詞」。
 
 ### 更新
 
-下載新的 zip，先執行 `restore.bat` 關閉，用新檔案覆蓋舊的，再執行 `start.bat`。設定會保留。Ukishima 不會自己檢查更新。
+下載新的 zip，先執行 `restore.bat` 關閉，用新檔案覆蓋舊的，再執行 `start.bat`。設定會保留，正在跑的計時器也會接著走。
+
+想在有新版時收到通知，到設定 → 關於 → 打開「自動檢查新版本」。它每天問 GitHub 一次最新的版本號，不會下載任何東西；預設是關的。
 
 ### 移除
 
 執行 `uninstall.bat`，它會關閉程式、恢復工作列、取消開機啟動，並問你要不要連設定一起刪。完成後刪掉整個資料夾。裝過 Edge 擴充功能的話，再到 `edge://extensions` 移除。
 
 只想暫時關掉，執行 `restore.bat`。設定存在 `%LOCALAPPDATA%\Ukishima`。
+
+### 遇到問題
+
+設定 → 關於 →「回報問題」會在瀏覽器開啟 [GitHub Issues](https://github.com/LAI-GUAN-TING/ukishima/issues)，中文或英文都可以。
+
+- 工具列不見了：再執行一次 `start.bat`。
+- 想馬上回到原本的工作列：執行 `restore.bat`。
+- 找不到某個設定：設定左上角可以搜尋。
 
 ### 自己編譯
 
@@ -98,11 +108,15 @@ cargo build --release -p smooth-shell      產生 target\release\ukishima.exe
 
 Ukishima ("floating island") is a floating bar for Windows 11, written in Rust. It can take the place of the taskbar and the Start menu, and one pill in the middle holds music, synced lyrics, a timer, to-dos and the calendar.
 
-The network is limited to a fixed list of addresses, there is no telemetry and no updater, what is stored about you is encrypted with DPAPI, and everything that takes keys or reads notifications and the clipboard is off until you switch it on. There is a song panel for YouTube Music with a sleep timer, and an optional Edge extension that changes playlists in the window that is already open.
+The network is limited to a fixed list of addresses, there is no telemetry, nothing is downloaded or installed by itself, what is stored about you is encrypted with DPAPI, and everything that takes keys or reads notifications and the clipboard is off until you switch it on. There is a song panel for YouTube Music with a sleep timer, and an optional Edge extension that changes playlists in the window that is already open.
 
 **Install.** Get `Ukishima.zip` from [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases/latest), unpack it into a folder that stays where it is, and run `start.bat`. Your taskbar and keys stay as they are until you change that in the settings. The file is not signed, so Windows may warn about it.
 
 **Music.** Sign in to [YouTube Music](https://music.youtube.com) in Edge, best installed as an app from the menu of Edge. Then press ♪ on the bar and pick a playlist.
+
+**Update.** Close it with `restore.bat`, put the new files over the old ones and run `start.bat`. Settings → About can tell you about new versions; that is off until you turn it on.
+
+**Problems.** Settings → About → Report a problem opens [GitHub Issues](https://github.com/LAI-GUAN-TING/ukishima/issues).
 
 **Remove.** Run `uninstall.bat`, then delete the folder. `restore.bat` only closes it and gives the taskbar back.
 

@@ -5,7 +5,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::i18n::{ours, plural, tr};
-use smooth_core::release::Version;
+use smooth_core::release::{Version, ISSUES};
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -41,10 +41,12 @@ pub fn draw(ui: &mut Ui, p: Page) {
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
-    nav.cut_top(6.0);
+    ui.field(nav.cut_top(34.0), Field::Settings, ours("Search", "搜尋設定", "搜索设置"), Some(g::SEARCH), 13.0);
+    nav.cut_top(8.0);
+    let words = words(ui.st);
     for x in Page::ALL {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
-        let on = x == p;
+        let on = x == p && words.is_empty();
         let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, 12.0));
@@ -62,12 +64,12 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.text(if words.is_empty() { page(p).1 } else { ours("Search", "搜尋設定", "搜索设置") }, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
-        rows(&mut l, p);
+        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, words, part: String::new(), head: None };
+        all(&mut l, p);
         1e5 - l.a.h
     };
     ui.out.body = Some((a, h + 12.0));
@@ -75,19 +77,59 @@ pub fn draw(ui: &mut Ui, p: Page) {
 
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
-    rows(&mut List { ui, a, dry: false }, p);
+    let words = words(ui.st);
+    all(&mut List { ui, a, dry: false, words, part: String::new(), head: None }, p);
+}
+
+/// What is searched for, word by word. Nothing: one page as it is.
+fn words(st: &State) -> Vec<String> {
+    plain(st.draft(Field::Settings)).split_whitespace().map(String::from).collect()
+}
+fn plain(s: &str) -> String {
+    s.chars().map(smooth_core::search::fold).collect()
+}
+/// The rows of a page, or those of every page that have the words in them.
+fn all(l: &mut List, p: Page) {
+    if l.words.is_empty() {
+        return rows(l, p);
+    }
+    let top = l.a.y;
+    for x in Page::ALL {
+        l.part.clear();
+        l.head = Some(page(x).1);
+        rows(l, x);
+    }
+    if l.a.y == top {
+        let r = l.a.cut_top(220.0);
+        if !l.dry {
+            l.ui.empty(r, g::SEARCH, tr("Nothing found"), l.ui.st.draft(Field::Settings));
+        }
+    }
 }
 
 struct List<'u, 'a, 'p> {
     ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
+    /// Only rows with all of these.
+    words: Vec<String>,
+    /// The section the rows belong to.
+    part: String,
+    /// The name of the page, until one of its rows has been found.
+    head: Option<&'static str>,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
 
 impl List<'_, '_, '_> {
     fn section(&mut self, s: &str) {
+        if !self.words.is_empty() {
+            self.part = s.into();
+            return;
+        }
+        self.heading(s);
+    }
+    fn heading(&mut self, s: &str) {
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
         if !self.dry {
@@ -98,13 +140,33 @@ impl List<'_, '_, '_> {
     fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
+    /// Whether this row is wanted. The first one of a page brings its name along.
+    fn found(&mut self, title: &str, sub: &str) -> bool {
+        if self.words.is_empty() {
+            return true;
+        }
+        let text = plain(&format!("{title} {sub} {}", self.part));
+        let yes = self.words.iter().all(|w| text.contains(w));
+        if let Some(h) = self.head.take_if(|_| yes) {
+            self.heading(h);
+        }
+        yes
+    }
     fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
-        let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
+        self.tall(title, sub, ctl, 0.0)
+    }
+    /// With room for something below the words.
+    fn tall(&mut self, title: &str, sub: &str, ctl: f32, more: f32) -> Option<Rect> {
+        if !self.found(title, sub) {
+            return None;
+        }
+        let mut r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 } + more).inset(0.0, 3.0);
         if self.dry {
             return None;
         }
         let c = self.ui.c;
         self.ui.p.fill(r, ROW_RADIUS, c.card);
+        r.h -= more;
         let q = r.inset(ROW_PAD, 0.0);
         let w = q.w - ctl - 14.0;
         if sub.is_empty() {
@@ -128,9 +190,15 @@ impl List<'_, '_, '_> {
     }
     fn choose(&mut self, title: &str, sub: &str, items: &[(String, bool, Act)]) {
         let w = items.iter().map(|i| self.ui.p.measure(&i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
-        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
-        let Some(q) = self.row(title, sub, w) else { return };
-        let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
+        let (w, line) = (w * items.len() as f32, self.a.w - 2.0 * ROW_PAD);
+        // Next to the words, or below them if that takes too much of the line.
+        let r = if w <= line * 0.62 {
+            let Some(q) = self.row(title, sub, w) else { return };
+            rect(q.right() - w, q.cy() - 17.0, w, 34.0)
+        } else {
+            let Some(q) = self.tall(title, sub, 0.0, 42.0) else { return };
+            rect(q.x + ROW_PAD, q.bottom() - 4.0, w.min(line), 34.0)
+        };
         let from = self.ui.out.spots.len();
         self.ui.segments(r, items);
         // Whoever cannot see the row hears which one it is.
@@ -161,6 +229,9 @@ impl List<'_, '_, '_> {
         }
     }
     fn note(&mut self, s: &str) {
+        if !self.words.is_empty() {
+            return;
+        }
         let w = self.a.w - 8.0;
         let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
@@ -249,15 +320,10 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
-            // four choices share the row, so the English ones have to be short
-            let covered = match tr("When in the way") {
-                "When in the way" => "In the way",
-                other => other,
-            };
             l.pick(
                 tr("Hide by itself"),
                 tr("Touch the screen edge to bring it back"),
-                picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, covered => Hide::Covered, ours("Maximised", "視窗放大時", "窗口最大化时") => Hide::Maximized, tr("Always") => Hide::Always),
+                picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, ours("When maximised", "視窗放大時", "窗口最大化时") => Hide::Maximized, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
                 Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
@@ -577,19 +643,33 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Privacy => {
             l.section(ours("Security", "安全", "安全"));
-            l.note(ours("No account, no tracking and no updater. What you copied and your calendars are encrypted by Windows for this user before they are saved, except for copied pictures. After a restart of the PC, copies that are not pinned are cleared.", "沒有帳號、追蹤和自動更新。剪貼簿清單、行事曆網址和行事曆內容，都用 Windows 替這個使用者加密後才存檔；剪貼簿裡的圖片除外。電腦重新開機後，沒有釘選的剪貼簿內容會清空。", "没有账号、跟踪和自动更新。剪贴板列表、日历网址和日历内容，都用 Windows 为这个用户加密后才保存；剪贴板里的图片除外。电脑重启后，没有固定的剪贴板内容会清空。"));
+            l.note(ours("No account and no tracking, and nothing is installed by itself. What you copied and your calendars are encrypted by Windows for this user before they are saved, except for copied pictures. After a restart of the PC, copies that are not pinned are cleared.", "沒有帳號和追蹤，也不會自己安裝任何東西。剪貼簿清單、行事曆網址和行事曆內容，都用 Windows 替這個使用者加密後才存檔；剪貼簿裡的圖片除外。電腦重新開機後，沒有釘選的剪貼簿內容會清空。", "没有账号和跟踪，也不会自己安装任何东西。剪贴板列表、日历网址和日历内容，都用 Windows 为这个用户加密后才保存；剪贴板里的图片除外。电脑重启后，没有固定的剪贴板内容会清空。"));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(ours("It can reach only these places, and only once you set them up: Open-Meteo (weather), public activity on github.com, the iCal address of Google Calendar, lrclib.net (lyrics) and the oembed page of youtube.com (names of playlists). Any other address is refused before connecting. Web searches go to your browser.", "只能連這幾個地方，而且你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、Google 日曆的 iCal 網址、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。", "只能连接这几个地方，而且设置后才会连接：Open-Meteo（天气）、github.com 的公开活动页、Google 日历的 iCal 网址、lrclib.net（歌词）、youtube.com 的 oembed（歌单名称）。其他网址在连接前就会被拦下。网页搜索会交给你的浏览器。"));
+            l.note(ours("It can reach only these places, and only once you set them up: Open-Meteo (weather), public activity on github.com, the iCal address of Google Calendar, lrclib.net (lyrics), the oembed page of youtube.com (names of playlists) and the newest release of Ukishima on api.github.com. Any other address is refused before connecting. Web searches go to your browser.", "只能連這幾個地方，而且你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、Google 日曆的 iCal 網址、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）、api.github.com 上 Ukishima 的最新版本。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。", "只能连接这几个地方，而且设置后才会连接：Open-Meteo（天气）、github.com 的公开活动页、Google 日历的 iCal 网址、lrclib.net（歌词）、youtube.com 的 oembed（歌单名称）、api.github.com 上 Ukishima 的最新版本。其他网址在连接前就会被拦下。网页搜索会交给你的浏览器。"));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
             l.section(smooth_core::APP);
-            l.row(
-                &format!("{} {}", tr("Version"), Version::own()),
-                ours("A modified version of Smooth 0.6.0. There is no automatic update", "Smooth 0.6.0 的修改版，沒有自動更新", "Smooth 0.6.0 的修改版，没有自动更新"),
-                0.0,
+            l.row(&format!("{} {}", tr("Version"), Version::own()), ours("A modified version of Smooth 0.6.0", "Smooth 0.6.0 的修改版", "Smooth 0.6.0 的修改版"), 0.0);
+            l.toggle(
+                tr("Look for new versions"),
+                ours("Asks GitHub once a day and tells you. Nothing is downloaded", "每天問 GitHub 一次，有新版就告訴你，不會自己下載", "每天问 GitHub 一次，有新版就告诉你，不会自己下载"),
+                cfg.general.news,
+                |c| c.general.news ^= true,
             );
+            let newer = st.update.newer().map(|r| tr("Ukishima {} is here").replace("{}", &r.version.to_string()));
+            l.button(newer.as_deref().unwrap_or(tr("Look for a new one")), "", if newer.is_some() { tr("Open") } else { ours("Look now", "現在檢查", "现在检查") }, Act::Open(What::Update));
+            let sub = if st.crashed {
+                ours(
+                    "Opens GitHub. Add crash.txt from “Your data”, it tells where it went wrong",
+                    "開啟 GitHub。可以附上「你的資料」裡的 crash.txt，它記錄了出錯的位置",
+                    "打开 GitHub。可以附上“你的数据”里的 crash.txt，它记录了出错的位置",
+                )
+            } else {
+                ours("Opens GitHub in your browser. Nothing is sent by itself", "在瀏覽器開啟 GitHub，不會自己送出任何東西", "在浏览器打开 GitHub，不会自己发送任何东西")
+            };
+            l.button(ours("Report a problem", "回報問題", "报告问题"), sub, tr("Open"), Act::Url(format!("{ISSUES}?template=bug.yml&version={}", Version::own())));
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }

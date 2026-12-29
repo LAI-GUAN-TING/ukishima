@@ -59,9 +59,20 @@ const ACROSS: usize = 4;
 fn stage_height(st: &State) -> f32 {
     STAGE + if st.cfg.home.lyrics { 32.0 } else { 0.0 }
 }
+/// A word for whoever has not played anything from here yet.
+const HINT: f32 = 58.0;
+fn first_time(st: &State) -> bool {
+    !st.cfg.home.played && st.track.is_none() && st.opening.is_none()
+}
 fn songs_size(st: &State) -> (f32, f32) {
     let rows = (1 + st.cfg.home.songs.len()).div_ceil(ACROSS) as f32;
-    let stage = if st.track.is_some() || st.opening.is_some() { stage_height(st) + 14.0 } else { 0.0 };
+    let stage = if st.track.is_some() || st.opening.is_some() {
+        stage_height(st) + 14.0
+    } else if first_time(st) {
+        HINT + 14.0
+    } else {
+        0.0
+    };
     (PAD * 2.0 + TILE * ACROSS as f32 + 30.0, PAD * 2.0 + 30.0 + stage + rows * SONG + 4.0 + 38.0)
 }
 
@@ -217,6 +228,17 @@ fn songs(ui: &mut Ui, mut a: Rect) {
     if st.track.is_some() || st.opening.is_some() {
         stage(ui, a.cut_top(stage_height(st)));
         a.cut_top(14.0);
+    } else if first_time(st) {
+        let r = a.cut_top(HINT);
+        a.cut_top(14.0);
+        ui.p.fill(r, 16.0, c.card);
+        let mut q = r.inset(14.0, 0.0);
+        let label = ours("Sign in", "登入", "登录");
+        let w = ui.p.measure(label, 13.0, 600) + 32.0;
+        ui.button(q.cut_right(w).center(w, 32.0), None, label, Kind::Primary, Act::Music);
+        q.cut_right(10.0);
+        ui.text(ours("First time? Sign in to YouTube Music", "第一次用？先登入 YouTube Music", "第一次用？先登录 YouTube Music"), rect(q.x, q.y + 10.0, q.w, 20.0), 13.0, 600, c.text);
+        ui.text(ours("In your browser. Ukishima never sees it", "在你的瀏覽器裡登入，Ukishima 看不到", "在你的浏览器里登录，Ukishima 看不到"), rect(q.x, q.y + 29.0, q.w, 18.0), 12.0, 400, c.dim);
     }
     let mut foot = a.cut_bottom(38.0);
     let page = foot.cut_right(38.0);

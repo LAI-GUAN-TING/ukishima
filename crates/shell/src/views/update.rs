@@ -1,10 +1,10 @@
-//! A new version: what is new in it, and the button that brings it.
+//! A new version: what is new in it, and where to fetch it.
 use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::i18n::tr;
-use smooth_core::release::{Note, Release, Version};
+use smooth_core::i18n::{ours, tr};
+use smooth_core::release::{Note, Release, Version, PAGE};
 use smooth_core::{rect, Rect};
 
 const W: f32 = 440.0;
@@ -62,6 +62,7 @@ pub fn draw(ui: &mut Ui) {
     let sub = match (&u.stage, newer) {
         (_, true) => tr("You have {}").replace("{}", &own.to_string()),
         (Stage::Looking, _) => tr("Looking for a new version…").into(),
+        (Stage::Failed(_), _) => tr("You have {}").replace("{}", &own.to_string()),
         _ => tr("This is the newest version").into(),
     };
     ui.text(&sub, rect(head.x, head.y + 26.0, head.w, 18.0), 12.5, 400, c.dim);
@@ -78,32 +79,6 @@ pub fn draw(ui: &mut Ui) {
         if h > 0.0 {
             ui.out.body = Some((a, h));
         }
-        if !u.busy() {
-            let label = tr("All changes");
-            let w = ui.p.measure(label, 13.0, 600) + 26.0;
-            // The words, not the invisible button, line up with what is above.
-            foot.x -= 13.0;
-            foot.w += 13.0;
-            ui.button(foot.cut_left(w), None, label, Kind::Quiet, Act::Url(r.page.clone()));
-        }
-    }
-    let part = match u.stage {
-        Stage::Fetching(v) => Some((v, tr("Fetching the new version"))),
-        Stage::Ready => Some((1.0, tr("Starting it"))),
-        _ => None,
-    };
-    if let Some((v, label)) = part {
-        // The button has become as wide as the work is long, and fills up.
-        let r = foot;
-        let done = r.w * v;
-        for (x, w, back, ink) in [(done, r.w - done, c.track, c.text), (0.0, done, c.accent, c.on_accent)] {
-            ui.p.clip(rect(r.x + x, r.y, w, r.h));
-            ui.p.fill(r, 14.0, back);
-            ui.center(label, r, 13.0, 600, ink);
-            ui.p.unclip();
-        }
-        ui.spot(r, label, 14.0, Act::None).glow = None;
-        return;
     }
     let mut last = |label: &str, kind, act| {
         let w = (ui.p.measure(label, 13.0, 600) + 36.0).max(92.0);
@@ -111,7 +86,7 @@ pub fn draw(ui: &mut Ui) {
         foot.cut_right(6.0);
     };
     if newer {
-        last(if matches!(u.stage, Stage::Failed(_)) { tr("Try again") } else { tr("Update now") }, Kind::Primary, Act::Update);
+        last(ours("Open the download page", "開啟下載頁面", "打开下载页面"), Kind::Primary, Act::Url(PAGE.into()));
         last(tr("Not now"), Kind::Quiet, Act::Close);
     } else {
         last(tr("Close"), Kind::Normal, Act::Close);

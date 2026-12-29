@@ -14,7 +14,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{ours, tr};
-use smooth_core::release::{Memory, News, Version};
+use smooth_core::release::{Memory, Version};
 use smooth_core::songs::Song;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
@@ -110,7 +110,7 @@ const GIVE_BACK: u32 = 3;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
 /// How often to look for a new version, in milliseconds.
-const LOOK: u64 = 6 * 60 * 60_000;
+const LOOK: u64 = 24 * 60 * 60_000;
 
 /// What must be written to disk.
 #[derive(Default)]
@@ -858,12 +858,11 @@ impl App {
                 self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
-                if self.st.cfg.general.updates && !self.st.update.busy() {
+                if self.st.cfg.general.news {
                     crate::update::look(&self.link);
                     self.after(Tick::Update, LOOK);
                 }
             }
-            Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
@@ -1119,6 +1118,7 @@ impl App {
                     Is::Playing => {
                         o.plays = Some(Instant::now());
                         self.song_window();
+                        self.played();
                     }
                     Is::None => self.ask_failed(true),
                     Is::Failed => self.ask_failed(false),
@@ -1143,8 +1143,14 @@ impl App {
         }
         self.say(
             ours("YouTube Music did not start by itself", "YouTube Music 沒有自己開始播放", "YouTube Music 没有自己开始播放"),
-            ours("Press play in its window", "在視窗裡按一下播放就可以", "在窗口里按一下播放就可以"),
+            ours("Sign in or press play in its window", "請在它的視窗登入，或按一下播放", "请在它的窗口登录，或按一下播放"),
         );
+    }
+    /// Whoever has heard a playlist from here needs no hint about signing in any more.
+    fn played(&mut self) {
+        if !self.st.cfg.home.played {
+            self.set(|c| c.home.played = true);
+        }
     }
     /// Open a page of YouTube Music: something to play out of sight, or the page itself in a small window next to the bar.
     pub fn open_song(&mut self, url: String, play: Option<(String, String)>) {
@@ -1311,6 +1317,7 @@ impl App {
                 self.st.opening = None;
                 self.st.from = o.key.clone();
                 self.learn_cover();
+                self.played();
             }
             // The page goes on loading for a while after the first sound.
             if o.plays.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) {
@@ -1333,7 +1340,7 @@ impl App {
                     wins::activate(h);
                     self.say(
                         ours("YouTube Music did not start by itself", "YouTube Music 沒有自己開始播放", "YouTube Music 没有自己开始播放"),
-                        ours("Press play in its window", "在視窗裡按一下播放就可以", "在窗口里按一下播放就可以"),
+                        ours("Sign in or press play in its window", "請在它的視窗登入，或按一下播放", "请在它的窗口登录，或按一下播放"),
                     );
                 }
                 return;
@@ -1691,19 +1698,6 @@ impl App {
                 self.limits();
             }
             Msg::Release(a) => self.newest(a),
-            Msg::Updated(Ok(())) => {
-                st.update.stage = Stage::Ready;
-                self.dirty |= topic::UPDATE;
-                self.keep_timer();
-                self.quit();
-            }
-            Msg::Updated(Err(e)) => {
-                if self.panel() != Some(&What::Update) {
-                    self.say(tr("That did not work"), &e);
-                }
-                self.st.update.stage = Stage::Failed(e);
-                self.dirty |= topic::UPDATE;
-            }
             Msg::Agents(now) => {
                 if now != st.agents {
                     self.agents(now);
@@ -2406,6 +2400,8 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.st.drafts.insert(Field::Settings, TextBox::default());
+                self.st.crashed = file("crash.txt").exists();
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
@@ -2677,7 +2673,7 @@ impl App {
     }
     // New versions.
 
-    /// The first moments of this copy. If it is an update, or one that had to be taken back, that is worth a word.
+    /// The first moments of this copy.
     fn arrived(&mut self) {
         let kept = file("timer.json");
         if kept.exists() {
@@ -2688,23 +2684,15 @@ impl App {
                 self.st.timer = Some(Timer { total: t.total, ends: Instant::now() + left, paused: t.paused.then_some(left), focus: t.focus });
             }
         }
-        let was = self.memory.clone();
-        let own = Version::own();
-        let news = self.memory.begin(own);
-        if self.memory != was {
+        let own = Version::own().to_string();
+        if self.memory.ran != own {
+            self.memory.ran = own;
             crate::install::refresh();
             let _ = store::save(&crate::update::memory_file(), &self.memory);
         }
-        // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
-        self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
-        // By then the old copy has seen that this one is well.
+        // There is no hurry, and maybe no network yet.
+        self.after(Tick::Update, 40_000);
         self.after(Tick::Clean, 40_000);
-        let own = own.to_string();
-        match news {
-            Some(News::Failed(v)) => self.say_update(&tr("Ukishima {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
-            // Whoever put a new version in place knows about it.
-            Some(News::Updated) | None => {}
-        }
     }
     /// A word about a version; a click on it shows more.
     fn say_update(&mut self, title: &str, body: &str) {
@@ -2715,7 +2703,7 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
+        if self.st.update.stage != Stage::Looking {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
             crate::update::look(&self.link);
@@ -2723,9 +2711,6 @@ impl App {
     }
     fn newest(&mut self, a: Answer) {
         let u = &mut self.st.update;
-        if u.busy() {
-            return;
-        }
         let asked = u.stage == Stage::Looking;
         u.stage = Stage::Rest;
         match a {
@@ -2735,7 +2720,9 @@ impl App {
                 if asked {
                     u.stage = Stage::Failed(tr("GitHub does not answer").into());
                 }
-                self.later(Tick::Update, 30 * 60_000);
+                if self.st.cfg.general.news {
+                    self.later(Tick::Update, 30 * 60_000);
+                }
             }
         }
         self.dirty |= topic::UPDATE;
@@ -2835,7 +2822,7 @@ impl App {
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);
         }
-        if now.general.updates && !was.general.updates {
+        if now.general.news && !was.general.news {
             self.look_for_update();
         }
         os::media::ONLY_MUSIC.store(now.home.only_music, Relaxed);
@@ -2897,6 +2884,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.keep_timer();
         if self.peeking.take().is_some() {
             wins::peek(None, 0);
         }

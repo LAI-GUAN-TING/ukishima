@@ -1,16 +1,19 @@
 # Changes
 
-## Ukishima 1.1 (2026-12-29)
-
-- The music button is on the bar from the start.
-- The welcome says what is true: nothing is taken over, and nothing goes online, until you turn it on.
-- Texts that were only in Traditional Chinese are now also in English and Simplified Chinese.
-- The speaker in the quick settings mutes, instead of turning the volume down to nothing.
-- Removing Ukishima also removes its entry for the Edge extension. `uninstall.bat` does it with a double click.
-
 ## Ukishima 1.0 (2026-12-29)
 
-First public version, based on Smooth 0.6.0. What was changed is in [SAFE.md](SAFE.md) and the [README](README.md).
+First public version, based on Smooth 0.6.0.
+
+- Songs: a panel with your playlists and mixes from YouTube Music, synced lyrics, a sleep timer, and a volume that fades out.
+- An optional extension for Edge changes playlists in the window that is already open.
+- The pill tells about the charger, a low battery and headphones. Focus time is counted day by day.
+- Only a fixed list of addresses can be reached. What is stored about you is encrypted by Windows. Whatever takes keys or reads
+  notifications and the clipboard is off until you turn it on.
+- It can ask GitHub once a day whether there is a new version. That is off until you turn it on, and nothing is downloaded.
+- Settings have a search, and a button to report a problem.
+- `start.bat`, `restore.bat` and `uninstall.bat` start it, close it and remove it.
+
+What was changed is in [SAFE.md](SAFE.md).
 
 Everything below is the history of [Smooth](https://github.com/fursonek/smooth) up to that point.
 
