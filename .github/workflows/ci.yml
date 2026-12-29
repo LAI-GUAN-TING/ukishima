@@ -56,6 +56,17 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cargo test --release --locked -p smooth-shell --test handover -- --include-ignored --nocapture
           if ($LASTEXITCODE) { exit 1 }
+      # How it looks, drawn from made-up data.
+      - name: pictures
+        shell: cmd
+        run: |
+          mkdir pictures
+          for %%v in (update updating stuck about widget-music home quick settings-home settings-privacy) do for %%l in (en zh-tw) do target\release\ukishima.exe --render %%v pictures\%%v-%%l.png %%l scale=1.5 accent=#5b9bd5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: ukishima-x64
