@@ -4,6 +4,7 @@
 
 - Shuffle and repeat in the song panel and on the home panel. YouTube Music needs the extension in Edge for it, and Edge has to be started
   again once to get its new version. Other players work if they let Windows change it. A button that the player does not offer is not shown.
+- Turning "Look for new versions" off and on again looks every day again, not only once.
 - "Look now" really asks GitHub every time. It showed the answer of the last look, which could be a day old.
 
 ## Ukishima 1.4 (2026-12-29)

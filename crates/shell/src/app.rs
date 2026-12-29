@@ -2906,8 +2906,13 @@ impl App {
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);
         }
-        if now.general.news && !was.general.news {
-            self.look_for_update();
+        if now.general.news != was.general.news {
+            // Off means not once more. On means now, and every day from now on: the daily look ended when it was off.
+            self.cancel(Tick::Update);
+            if now.general.news {
+                self.look_for_update();
+                self.after(Tick::Update, LOOK);
+            }
         }
         os::media::ONLY_MUSIC.store(now.home.only_music, Relaxed);
         if was.home.edge && !now.home.edge {
