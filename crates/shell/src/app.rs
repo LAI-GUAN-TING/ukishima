@@ -1516,15 +1516,20 @@ impl App {
                 if o.window.is_none() {
                     return;
                 }
+                wins::hold_front(false);
                 // The rest is the same as for a window that has just come.
                 o.ask = None;
             } else {
                 let late = since.elapsed() > Duration::from_secs(20);
-                // It works out of sight as long as something plays. After a longer silence it sleeps.
+                // It works out of sight as long as something plays, and mostly also when it is silent. After a longer silence it
+                // sleeps. Bringing it up can take the keyboard away from the panel, so only if there is no answer.
                 let quiet = !self.st.track.as_ref().is_some_and(|t| t.playing);
-                if o.window.is_none() && since.elapsed() > Duration::from_millis(if quiet { 300 } else { 2000 }) {
+                if o.window.is_none() && since.elapsed() > Duration::from_millis(if quiet { 1500 } else { 2000 }) {
                     // Not one that can be seen, nor a whole browser with a tab of it.
                     o.window = self.own_page().filter(|h| wins::is_down(*h));
+                    if o.window.is_some() {
+                        wins::hold_front(true);
+                    }
                     o.home = o.window.and_then(wins::wake);
                 }
                 self.song = Some(o);
