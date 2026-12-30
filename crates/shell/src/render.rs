@@ -240,6 +240,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Wifi)
         }
         "bluetooth" => What::Quick(Quick::Bluetooth),
+        "menu-desktops" => What::Menu(Menu::Desktops),
         "mixer" | "mixer-empty" => {
             st.mixer = true;
             if name == "mixer-empty" {
@@ -753,6 +754,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         st.stash.push(k, utc - t, None);
     }
     st.stash.items[1].pinned = true;
+    st.desks.all = ["", "論文", ""].iter().enumerate().map(|(n, name)| os::desks::Desk { id: n.to_string(), name: name.to_string() }).collect();
+    st.desks.shown = 1;
     st.todos = [("寄出報告", false), ("整理週會的重點：把三個方案的優缺點列成表格，附上預估時間，星期五以前寄給大家看過再決定", false), ("幫植物澆水", false), ("訂車票", true)]
         .iter()
         .map(|t| Todo { text: t.0.into(), done: t.1, day })

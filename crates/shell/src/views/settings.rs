@@ -251,6 +251,7 @@ pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
         Island::Tray => tr("Tray icons"),
+        Island::Desktops => tr("Virtual desktops"),
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
         Island::Memory => tr("Memory"),
@@ -363,6 +364,9 @@ fn rows(l: &mut List, p: Page) {
             }
             if st.net.bluetooth.is_some() {
                 l.toggle(tr("Batteries of devices"), tr("A small ring for each one that is connected over Bluetooth"), cfg.bar.rings, |c| c.bar.rings ^= true);
+            }
+            if cfg.bar.order.contains(&Island::Desktops) {
+                l.pick(tr("On the desktops island"), "", picks!(cfg.bar.desktops, bar.desktops; tr("Dots") => Desks::Dots, tr("Numbers") => Desks::Numbers));
             }
             if cfg.bar.order.contains(&Island::Gpu) {
                 let silent = cfg.bar.gpu == GpuShows::Temperature && st.stats.gpus.first().is_some_and(|g| g.celsius.is_none());

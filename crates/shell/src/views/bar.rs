@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, GpuShows, Island};
+use smooth_core::config::{Ai, Count, Desks, Detail, DiskShows, GpuShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{ours, plural, span, tr, weekday_short};
@@ -154,7 +154,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         // With something to play it has several buttons.
         Island::Music if st.track.is_some() => None,
         Island::Music => Some((ours("Songs (scroll for the volume)", "選歌（滾輪調音量）", "选歌（滚轮调音量）").into(), Act::Songs)),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
     }
 }
 
@@ -352,6 +352,39 @@ fn busy(f: &mut Flow, glyph: char, load: Option<f32>, lately: &std::collections:
     f.add(52.0, |ui, r| curve(ui, rect(r.x, 11.0, r.w, r.h - 22.0), lately, 30, 1.6));
 }
 
+/// What a virtual desktop is called.
+pub fn desk_name(st: &State, n: usize) -> String {
+    match st.desks.all.get(n).map_or("", |d| &d.name) {
+        "" => tr("Desktop {}").replace("{}", &(n + 1).to_string()),
+        name => format!("{} · {name}", n + 1),
+    }
+}
+fn desks(f: &mut Flow, st: &State) {
+    let c = f.c;
+    f.gap(8.0);
+    for (n, d) in st.desks.all.iter().enumerate() {
+        let on = n == st.desks.shown;
+        let w = if st.cfg.bar.desktops == Desks::Numbers || on { 26.0 } else { 18.0 };
+        f.add(w, |ui, r| {
+            let name = desk_name(st, n);
+            let s = ui.spot(r.center(w, 30.0), &name, 10.0, Act::Desktop(n));
+            s.alt = Act::Open(What::Menu(Menu::Desktops));
+            s.role = Role::Radio(on);
+            s.tip = Some(name);
+            if st.cfg.bar.desktops == Desks::Dots {
+                let (w, col) = if on { (20.0, c.accent) } else { (7.0, c.faint) };
+                // It keeps its identity, so it stretches when it becomes the one that is shown.
+                return ui.out.sprites.push(Sprite { key: format!("desk:{}", d.id), r: r.center(w, 7.0), draw: Drawn::Dot(col), magnify: false });
+            }
+            if on {
+                ui.p.fill(r.center(22.0, 22.0), 11.0, c.accent);
+            }
+            ui.center(&(n + 1).to_string(), r, 12.0, 600, if on { c.on_accent } else { c.dim });
+        });
+    }
+    f.gap(8.0);
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -359,6 +392,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Desktops => return desks(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Music => {
             let Some(t) = &st.track else { return f.add(H, |ui, r| ui.p.icon(g::MUSIC, r, 17.0, c.text)) };

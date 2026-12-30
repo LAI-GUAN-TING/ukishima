@@ -72,6 +72,8 @@ pub enum Menu {
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// The virtual desktops.
+    Desktops,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +183,11 @@ pub enum Act {
     EndProcess(u32),
     Window(isize),
     ShowDesktop,
+    /// Go to that virtual desktop, or look at the windows of all of them when it is on show already.
+    Desktop(usize),
+    NewDesktop,
+    CloseDesktop,
+    TaskView,
     CloseWindow(isize),
     Media(os::media::Cmd),
     Shuffle,
@@ -455,6 +462,8 @@ pub struct State {
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
+    /// The virtual desktops, known while their island is on the bar.
+    pub desks: os::desks::Desks,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -568,6 +577,7 @@ impl State {
             events: vec![],
             own: vec![],
             todos: vec![],
+            desks: Default::default(),
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],

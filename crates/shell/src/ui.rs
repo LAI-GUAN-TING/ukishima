@@ -67,6 +67,7 @@ pub mod g {
     pub const PHONE: char = '\u{E8EA}';
     pub const PERSON: char = '\u{E77B}';
     pub const BRUSH: char = '\u{E771}';
+    pub const TASK_VIEW: char = '\u{E7C4}';
     pub const APPS: char = '\u{E71D}';
     pub const INFO: char = '\u{E946}';
     pub const LINK: char = '\u{E71B}';

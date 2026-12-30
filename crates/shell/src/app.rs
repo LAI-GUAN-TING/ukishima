@@ -147,6 +147,8 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<Option<os::stats::Ask>>,
+    /// While their island is on the bar.
+    pub desks: Option<os::desks::Watch>,
     pub clips: Sender<()>,
     pub loader: Loader,
 }
@@ -410,6 +412,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
+            desks: None,
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
@@ -683,6 +686,11 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
+        if !self.st.cfg.bar.order.contains(&Island::Desktops) {
+            self.to.desks = None;
+        } else if self.to.desks.is_none() {
+            self.to.desks = os::desks::watch(self.link.post(Msg::Desks));
+        }
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
@@ -1919,6 +1927,10 @@ impl App {
                     st.top = t;
                 }
                 self.dirty |= topic::STATS;
+            }
+            Msg::Desks(d) => {
+                self.st.desks = d;
+                self.dirty |= topic::APPS;
             }
             Msg::Reads(yes) => {
                 self.st.reads = Some(yes);

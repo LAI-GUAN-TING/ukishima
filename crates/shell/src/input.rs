@@ -615,6 +615,13 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
+        if matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Desktops))) {
+            self.turned += delta;
+            let steps = self.turned / 120;
+            self.turned -= steps * 120;
+            // Down is on to the next one, as in a list.
+            return self.next_desk(-steps as isize);
+        }
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status | Island::Music)));
         // The top of Home is about music, so there it is the volume too.
         let music = self.st.cfg.home.media && self.screens[n].surface(slot).is_some_and(|s| s.what == What::Home && y - s.rect.y < crate::views::home::top(&self.st));

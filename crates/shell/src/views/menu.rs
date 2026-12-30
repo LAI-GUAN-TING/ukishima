@@ -122,6 +122,16 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Desktops => {
+            let desks = &st.desks;
+            let mut v: Vec<_> = (0..desks.all.len()).map(|n| i(if n == desks.shown { g::CHECK } else { NONE }, &super::bar::desk_name(st, n), Act::Desktop(n))).collect();
+            v.extend([None, i(g::ADD, tr("New desktop"), Act::NewDesktop)]);
+            if desks.all.len() > 1 {
+                v.push(i(g::CLOSE, tr("Close desktop"), Act::CloseDesktop));
+            }
+            v.extend([i(g::TASK_VIEW, tr("Task View"), Act::TaskView), None, i(g::SETTINGS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar)))]);
+            v
+        }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),

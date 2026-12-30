@@ -46,6 +46,10 @@ choice!(
     GpuShows { Load, Memory, Temperature }
 );
 choice!(
+    /// How the virtual desktops look on their island.
+    Desks { Dots, Numbers }
+);
+choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
@@ -85,6 +89,7 @@ pub enum Island {
     Wallpaper,
     Tray,
     Music,
+    Desktops,
     ShowDesktop,
 }
 
@@ -104,6 +109,7 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::Music,
+        Island::Desktops,
         Island::ShowDesktop,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
@@ -190,6 +196,7 @@ pub struct Bar {
     pub peek: bool,
     pub disk: DiskShows,
     pub gpu: GpuShows,
+    pub desktops: Desks,
     /// Small rings for the batteries of what is connected by Bluetooth.
     pub rings: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
@@ -370,6 +377,7 @@ impl Default for Bar {
             peek: true,
             disk: DiskShows::Free,
             gpu: GpuShows::Load,
+            desktops: Desks::Dots,
             rings: true,
             pins: None,
             hidden_apps: vec![],
