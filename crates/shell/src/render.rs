@@ -126,6 +126,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.bar.order = vec![Island::Desktops, Island::Gpu, Island::Memory, Island::Status, Island::Pill, Island::Music, Island::Apps, Island::ShowDesktop];
             return Some(vec![]);
         }
+        "home-sounds" => {
+            (st.tab, st.ambience) = (Tab::Clock, Some(smooth_core::ambience::Ambience::Rain));
+            What::Home
+        }
         "home-todo" => {
             st.tab = Tab::Todo;
             What::Home

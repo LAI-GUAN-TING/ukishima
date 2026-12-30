@@ -557,6 +557,11 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            Slide::Ambience => {
+                self.set(|c| c.home.ambience_volume = v);
+                let _ = self.to.ambience.send(smooth_platform::ambience::Cmd::Volume(v));
+                self.dirty |= topic::TIMER;
+            }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }

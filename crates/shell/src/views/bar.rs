@@ -152,7 +152,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         // With something to play it has several buttons.
-        Island::Music if st.track.is_some() => None,
+        Island::Music if st.track.is_some() || st.ambience.is_some() => None,
         Island::Music => Some((ours("Songs (scroll for the volume)", "選歌（滾輪調音量）", "选歌（滚轮调音量）").into(), Act::Songs)),
         Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
     }
@@ -395,7 +395,26 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Desktops => return desks(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Music => {
-            let Some(t) = &st.track else { return f.add(H, |ui, r| ui.p.icon(g::MUSIC, r, 17.0, c.text)) };
+            // Pressed once more it ends.
+            let sound = st.ambience.map(|k| (g::HEADPHONES, ours("Stop: {}", "停止：{}", "停止：{}").replace("{}", super::home::sound_name(k)), Act::Ambience(k)));
+            let button = |f: &mut Flow, glyph: char, label: &str, able: bool, col: Color, act: Act| {
+                f.add(32.0, |ui, r| {
+                    ui.p.icon(glyph, r, 15.0, if able { col } else { c.faint });
+                    if able {
+                        let s = ui.spot(r.center(32.0, 32.0), label, 11.0, act);
+                        s.alt = Act::Open(What::Menu(Menu::Bar));
+                        s.tip = Some(label.into());
+                    }
+                });
+            };
+            let songs = ours("Songs (scroll for the volume)", "選歌（滾輪調音量）", "选歌（滚轮调音量）");
+            let Some(t) = &st.track else {
+                let Some((glyph, label, act)) = sound else { return f.add(H, |ui, r| ui.p.icon(g::MUSIC, r, 17.0, c.text)) };
+                f.gap(6.0);
+                button(f, glyph, &label, true, c.accent, act);
+                button(f, g::MUSIC, songs, true, c.text, Act::Songs);
+                return f.gap(6.0);
+            };
             use smooth_platform::media::Cmd;
             let stop = if smooth_core::songs::in_edge(&t.app, st.cfg.home.only_music) {
                 ours("Stop the music (YouTube Music stays ready in the background)", "停止音樂（YouTube Music 留在背景待命）", "停止音乐（YouTube Music 留在后台待命）")
@@ -403,21 +422,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 ours("Stop the music", "停止音樂", "停止音乐")
             };
             f.gap(6.0);
+            if let Some((glyph, label, act)) = sound {
+                button(f, glyph, &label, true, c.accent, act);
+            }
             for (glyph, label, able, act) in [
                 (g::PREV, tr("Previous"), t.can_prev, Act::Media(Cmd::Prev)),
                 (if t.playing { g::PAUSE } else { g::PLAY }, if t.playing { tr("Pause") } else { tr("Play") }, true, Act::Media(Cmd::Toggle)),
                 (g::NEXT, tr("Next"), t.can_next, Act::Media(Cmd::Next)),
                 (g::STOP_MUSIC, stop, true, Act::StopMusic),
-                (g::MUSIC, ours("Songs (scroll for the volume)", "選歌（滾輪調音量）", "选歌（滚轮调音量）"), true, Act::Songs),
+                (g::MUSIC, songs, true, Act::Songs),
             ] {
-                f.add(32.0, |ui, r| {
-                    ui.p.icon(glyph, r, 15.0, if able { c.text } else { c.faint });
-                    if able {
-                        let s = ui.spot(r.center(32.0, 32.0), label, 11.0, act);
-                        s.alt = Act::Open(What::Menu(Menu::Bar));
-                        s.tip = Some(label.into());
-                    }
-                });
+                button(f, glyph, label, able, c.text, act);
             }
             return f.gap(6.0);
         }

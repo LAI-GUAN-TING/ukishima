@@ -182,7 +182,10 @@ impl App {
                 self.reorder(Order { shuffle: None, repeat: Some(r.next()) });
             }
             Act::Timer(s) => self.timer(s, false),
-            Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
+            Act::Focus => {
+                self.timer(self.st.cfg.home.focus_minutes * 60, true);
+                self.focus_sound(true);
+            }
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
                     match t.paused.take() {
@@ -195,11 +198,13 @@ impl App {
             }
             Act::TimerStop => {
                 self.log_focus(false);
+                self.focus_sound(false);
                 self.st.timer = None;
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
             }
 
+            Act::Ambience(k) => self.ambience(Some(k).filter(|k| self.st.ambience != Some(*k))),
             Act::Seek(to) => {
                 if let Some(t) = self.st.track.as_mut().filter(|t| t.can_seek) {
                     (t.position, t.at) = (to, Instant::now());

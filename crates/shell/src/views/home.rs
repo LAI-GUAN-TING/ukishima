@@ -3,6 +3,7 @@ use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
+use smooth_core::ambience::Ambience;
 use smooth_core::color::Color;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, ours, tr, weekday_short};
@@ -16,6 +17,7 @@ const PAD: f32 = 18.0;
 /// Three things kept and the buttons under them.
 const LIST: f32 = 172.0;
 const TABS: f32 = 40.0;
+const SOUNDS: f32 = 136.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -80,7 +82,7 @@ pub fn top(st: &State) -> f32 {
 fn open_height(st: &State, t: Tab) -> f32 {
     match t {
         Tab::Day => 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0,
-        Tab::Clock => 52.0 + 10.0 + 112.0,
+        Tab::Clock => 52.0 + 10.0 + 112.0 + 10.0 + SOUNDS,
         Tab::Lyrics => 300.0,
         _ => LIST,
     }
@@ -492,6 +494,41 @@ pub(super) fn transport_keys(
 }
 
 /// How much focus there was today and in the last week.
+pub fn sound_name(k: Ambience) -> &'static str {
+    match k {
+        Ambience::Lofi => "Lo-fi",
+        Ambience::Drift => ours("Drifting", "漂流", "漂流"),
+        Ambience::Rain => ours("Rain", "雨聲", "雨声"),
+        Ambience::Waves => ours("Waves", "海浪", "海浪"),
+        Ambience::Fire => ours("Fireplace", "爐火", "炉火"),
+        Ambience::Brown => ours("Brown noise", "棕噪音", "棕噪音"),
+    }
+}
+/// Sounds to work by. They have nothing to do with the player, and go along with it.
+fn sounds(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    ui.card(r);
+    let mut a = r.inset(14.0, 12.0);
+    let mut head = a.cut_top(22.0);
+    ui.text(ours("Sounds to focus", "專注聲音", "专注声音"), head.cut_left(150.0), 12.0, 400, c.dim);
+    slim(
+        ui,
+        head.cut_right(150.0),
+        st.cfg.home.ambience_volume,
+        ours("Volume of this sound", "這個聲音的音量", "这个声音的音量"),
+        Slide::Ambience,
+        if st.ambience.is_some() { c.accent } else { c.faint },
+        c.track,
+    );
+    a.cut_top(10.0);
+    for row in Ambience::ALL.chunks(3) {
+        for (k, b) in row.iter().zip(a.cut_top(34.0).columns(3, 8.0)) {
+            let on = st.ambience == Some(*k);
+            ui.button(b, on.then_some(g::STOP_MUSIC), sound_name(*k), if on { Kind::Primary } else { Kind::Normal }, Act::Ambience(*k)).role = Role::Toggle(on);
+        }
+        a.cut_top(8.0);
+    }
+}
 fn focused(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     ui.card(r);
@@ -610,6 +647,8 @@ pub fn body(ui: &mut Ui) {
             timer(ui, a.cut_top(52.0));
             a.cut_top(10.0);
             focused(ui, a.cut_top(112.0));
+            a.cut_top(10.0);
+            sounds(ui, a.cut_top(SOUNDS));
         }
         Tab::Shut => {}
         Tab::Lyrics => {

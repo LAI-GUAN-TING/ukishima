@@ -245,6 +245,10 @@ pub struct Home {
     pub focus_minutes: i64,
     /// So many minutes before an event the pill tells; 0 for never.
     pub remind_minutes: i64,
+    /// The sound to work by that was heard last, how loud it is (0–1), and whether it begins and ends with a focus session.
+    pub ambience: crate::ambience::Ambience,
+    pub ambience_volume: f32,
+    pub ambience_focus: bool,
     /// Playlists and songs in the panel of the music button.
     pub songs: Vec<crate::songs::Song>,
     /// The personal mixes have been put there once; whoever removes one does not get it back.
@@ -401,6 +405,9 @@ impl Default for Home {
             calendar: true,
             focus_minutes: 25,
             remind_minutes: 10,
+            ambience: Default::default(),
+            ambience_volume: 0.5,
+            ambience_focus: false,
             songs: vec![],
             mixes: false,
             sung: true,
@@ -535,6 +542,7 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.home.ambience_volume = if self.home.ambience_volume.is_finite() { self.home.ambience_volume.clamp(0.0, 1.0) } else { 0.5 };
         self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
     }
     pub fn load(path: &Path) -> Config {

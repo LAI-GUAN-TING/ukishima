@@ -478,6 +478,12 @@ fn rows(l: &mut List, p: Page) {
             );
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
+            l.toggle(
+                ours("Sound with focus", "專注時播放聲音", "专注时播放声音"),
+                ours("Begins and ends with it. Choose the sound in the home panel, under Timer", "開始專注就播，結束就停。聲音在首頁的計時器裡選", "开始专注就播，结束就停。声音在首页的计时器里选"),
+                cfg.home.ambience_focus,
+                |c| c.home.ambience_focus ^= true,
+            );
         }
         Page::Search => {
             l.section(tr("Search"));

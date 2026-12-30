@@ -134,6 +134,7 @@ pub enum Field {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
     Volume,
+    Ambience,
     Brightness(isize),
     App(String),
     Seek,
@@ -200,6 +201,8 @@ pub enum Act {
     TimerStop,
     /// Go to that second of the song.
     Seek(f64),
+    /// Begin or change the sound to work by; the one that plays ends.
+    Ambience(smooth_core::ambience::Ambience),
     Tab(Tab),
     /// Copy it and put it where the user was writing.
     Paste(u64),
@@ -468,6 +471,8 @@ pub struct State {
     pub todos: Vec<Todo>,
     /// The virtual desktops, known while their island is on the bar.
     pub desks: os::desks::Desks,
+    /// The sound to work by that plays now.
+    pub ambience: Option<smooth_core::ambience::Ambience>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -582,6 +587,7 @@ impl State {
             own: vec![],
             todos: vec![],
             desks: Default::default(),
+            ambience: None,
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],

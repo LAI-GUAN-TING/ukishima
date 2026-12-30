@@ -149,6 +149,7 @@ pub struct Services {
     pub stats: Sender<Option<os::stats::Ask>>,
     /// While their island is on the bar.
     pub desks: Option<os::desks::Watch>,
+    pub ambience: Sender<os::ambience::Cmd>,
     pub clips: Sender<()>,
     pub loader: Loader,
 }
@@ -291,6 +292,8 @@ pub struct App {
     /// It was brought up to look for a song, and since when.
     pub looking: Option<(isize, Instant)>,
     /// The music was stopped, but its window stays for a while, out of sight, so that the next playlist begins at once.
+    /// The sound to work by began with a focus session and ends with it.
+    focus_plays: bool,
     rest: Option<Rest>,
     /// Windows that were told to close, and when. They may still be there for a moment, but they are no use any more.
     closing: Vec<(isize, Instant)>,
@@ -413,6 +416,7 @@ impl App {
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
             desks: None,
+            ambience: os::ambience::start(link.post(|()| Msg::NoAmbience)),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
@@ -449,6 +453,7 @@ impl App {
             ytm,
             looking: None,
             rest: None,
+            focus_plays: false,
             closing: vec![],
             sang: (None, None),
             skipped: None,
@@ -1928,6 +1933,11 @@ impl App {
                 }
                 self.dirty |= topic::STATS;
             }
+            Msg::NoAmbience => {
+                self.st.ambience = None;
+                self.dirty |= topic::MEDIA | topic::TIMER;
+                self.say(ours("No sound", "沒有聲音", "没有声音"), ours("There is nothing to play it on", "找不到可以播放的喇叭或耳機", "找不到可以播放的扬声器或耳机"));
+            }
             Msg::Desks(d) => {
                 self.st.desks = d;
                 self.dirty |= topic::APPS;
@@ -3184,8 +3194,35 @@ impl App {
             t.until = t.until.max(Instant::now() + Duration::from_secs(20));
         }
     }
+    /// Begin the sound to work by, or end it.
+    pub fn ambience(&mut self, k: Option<smooth_core::ambience::Ambience>) {
+        use os::ambience::Cmd;
+        self.st.ambience = k;
+        self.focus_plays = false;
+        let _ = match k {
+            Some(k) => {
+                let _ = self.to.ambience.send(Cmd::Volume(self.st.cfg.home.ambience_volume));
+                self.to.ambience.send(Cmd::Play(k))
+            }
+            None => self.to.ambience.send(Cmd::Stop),
+        };
+        if let Some(k) = k.filter(|k| *k != self.st.cfg.home.ambience) {
+            self.set(|c| c.home.ambience = k);
+        }
+        self.dirty |= topic::MEDIA | topic::TIMER;
+    }
+    /// A focus session begins or is over. What somebody has chosen by hand in between is left alone.
+    pub fn focus_sound(&mut self, begins: bool) {
+        if begins && self.st.cfg.home.ambience_focus && self.st.ambience.is_none() {
+            self.ambience(Some(self.st.cfg.home.ambience));
+            self.focus_plays = true;
+        } else if !begins && self.focus_plays {
+            self.ambience(None);
+        }
+    }
     fn timer_done(&mut self) {
         self.log_focus(true);
+        self.focus_sound(false);
         let Some(t) = self.st.timer.take() else { return };
         unsafe {
             let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
