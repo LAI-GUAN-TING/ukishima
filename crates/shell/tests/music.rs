@@ -3,6 +3,8 @@
 use smooth_platform::wins;
 use std::process::Command;
 use std::time::{Duration, Instant};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPIF_SENDCHANGE, SPI_SETCLIENTAREAANIMATION};
 
 /// Whoever picks a playlist wants to hear it and not to see a window, whatever happens. On a computer that nobody is
 /// signed in on, and that has no loudspeaker, a lot does.
@@ -58,6 +60,11 @@ fn no_window_comes_up_for_a_playlist() {
 #[test]
 #[ignore]
 fn the_window_goes_into_the_pill() {
+    // A Windows for servers has its animations turned off. The number itself is handed over in place of a pointer to it.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, Some(1 as _), SPIF_SENDCHANGE).unwrap();
+    }
     let exe = env!("CARGO_BIN_EXE_ukishima");
     let data = std::env::temp_dir().join(format!("ukishima-tuck-{}", std::process::id()));
     std::fs::create_dir_all(&data).unwrap();
