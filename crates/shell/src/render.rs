@@ -788,7 +788,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         .iter()
         .map(|t| Todo { text: t.0.into(), done: t.1, day })
         .collect();
-    let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
+    let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false, link: None };
     st.events = vec![ev("設計討論", "小會議室", 0, 990, 45), ev("和小安吃晚餐", "", 0, 1140, 90), ev("看牙醫", "", 2, 600, 30), ev("發布新版", "", 4, 540, 60)];
     st.own = vec![OwnEvent { title: "打電話回家".into(), start: day.at(17 * 60 + 30) }];
     st.weather = Some(Weather {
