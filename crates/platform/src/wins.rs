@@ -398,6 +398,7 @@ pub fn snap((x, y, w, t): (i32, i32, i32, i32)) -> Option<Pixels> {
     }
 }
 /// A picture of a window the way it stands on the screen, and where that is. None if something else covers it.
+/// On the one that is being used there can only be something small that stays on top, and that is no reason.
 pub fn portrait(h: isize) -> Option<(Pixels, (i32, i32, i32, i32))> {
     unsafe {
         let mut q = RECT::default();
@@ -409,7 +410,8 @@ pub fn portrait(h: isize) -> Option<(Pixels, (i32, i32, i32, i32))> {
         }
         let free = |a: i32, b: i32| GetAncestor(WindowFromPoint(POINT { x: q.left + w * a / 8, y: q.top + t * b / 8 }), GA_ROOT) == hwnd(h);
         // A corner of it may be behind something.
-        if !free(4, 4) || [(1, 1), (7, 1), (1, 7), (7, 7)].iter().filter(|p| free(p.0, p.1)).count() < 3 {
+        let open = || free(4, 4) && [(1, 1), (7, 1), (1, 7), (7, 7)].iter().filter(|p| free(p.0, p.1)).count() >= 3;
+        if root_owner(foreground()) != h && !open() {
             return None;
         }
         let at = (q.left, q.top, w, t);

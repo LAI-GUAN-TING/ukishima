@@ -1220,9 +1220,7 @@ impl App {
         let time = (!motion.flight().is_zero() && self.visible && !self.game).then(|| wins::portrait(h)).flatten().and_then(|(p, at)| {
             let m = util::monitor_at(at.0 + at.2 / 2, at.1 + at.3 / 2);
             let s = self.screens.iter_mut().find(|s| s.m.id == m)?;
-            if !wins::animates(h, false) {
-                return None;
-            }
+            wins::animates(h, false);
             let time = s.swallow(motion, &Bitmap::new(p.w, p.h, p.bgra), at);
             if time.is_none() {
                 wins::animates(h, true);
