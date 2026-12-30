@@ -43,7 +43,7 @@ impl Icon {
         if guid != 0 {
             self.guid == guid
         } else {
-            self.hwnd == hwnd && self.uid == uid
+            self.guid == 0 && self.hwnd == hwnd && self.uid == uid
         }
     }
 }
@@ -151,15 +151,18 @@ const SETVERSION: u32 = 4;
 fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixels>, removed: impl FnOnce(Icon)) -> Option<bool> {
     let by_guid = r.flags & NIF_GUID.0 != 0 && r.guid != 0;
     let guid = if by_guid { r.guid } else { 0 };
-    let at = list.iter().position(|i| i.matches(guid, r.hwnd, r.uid));
+    // A program may have an icon named by GUID and one by number, with the same number in both. Only when a change fits none
+    // of them is it for the one whose GUID was left out this time.
+    let same = |i: &Icon| guid == 0 && r.what != ADD && (i.hwnd, i.uid) == (r.hwnd, r.uid);
+    let at = list.iter().position(|i| i.matches(guid, r.hwnd, r.uid)).or_else(|| list.iter().position(same));
     match r.what {
         DELETE => at.map(|i| {
             removed(list.remove(i));
             true
         }),
         SETVERSION => at.map(|i| {
-            list[i].version = r.version;
-            false
+            // Clicks are sent from a copy of the list, which has to learn it too.
+            std::mem::replace(&mut list[i].version, r.version) != r.version
         }),
         ADD | MODIFY => {
             if r.what == MODIFY && at.is_none() {
@@ -253,6 +256,13 @@ impl Restart {
     }
 }
 
+/// While Explorer's window is in front, icons go there and never reach us. Afterwards the programs without an
+/// icon here are asked again. Those that have one are left alone: they would take it away and add it again.
+fn without_icon(windows: impl IntoIterator<Item = isize>, icons: &[Icon], pid: impl Fn(isize) -> u32) -> Vec<isize> {
+    let known: Vec<u32> = icons.iter().map(|i| pid(i.hwnd)).chain([std::process::id()]).collect();
+    windows.into_iter().filter(|w| !known.contains(&pid(*w))).collect()
+}
+
 struct Host {
     icons: Vec<Icon>,
     post: Post<Event>,
@@ -331,6 +341,24 @@ fn sh_shared() -> Option<&'static ShShared> {
 
 fn appbar_needs_remarshal(cb_data: u32, msg: &AppBarMsg) -> bool {
     cb_data as usize == size_of::<AppBarMsg>() && msg.data.size as usize == size_of::<AppBarDataV2>() && msg.shared != 0 && msg.source_pid != 0
+}
+
+/// Explorer's taskbar is set to hide itself while ours is there, but it never comes back at the edge. Told that it waits
+/// there, Windows Terminal leaves a gap for it when maximised. Bars of other programs that hide are a different matter.
+unsafe fn answer_appbar(w: WPARAM, c: &COPYDATASTRUCT) -> LRESULT {
+    let answer = unsafe { forward_appbar(w, c) };
+    let about_hiding = !c.lpData.is_null() && c.cbData as usize == size_of::<AppBarMsg>() && {
+        let msg = unsafe { std::ptr::read_unaligned(c.lpData as *const AppBarMsg) };
+        matches!(msg.message, ABM_GETAUTOHIDEBAR | ABM_GETAUTOHIDEBAREX)
+    };
+    if about_hiding && answer.0 != 0 && crate::taskbar::hidden() && names(answer, &crate::taskbar::explorer_bars()) {
+        return LRESULT(0);
+    }
+    answer
+}
+/// Is a window among these? Only the lower half of a handle counts, and an answer may bring no more along.
+fn names(answer: LRESULT, bars: &[HWND]) -> bool {
+    bars.iter().any(|b| id(*b) as u32 == answer.0 as u32)
 }
 
 /// `SHAppBarMessage` allocates its shared `APPBARDATA` block for whichever process owns the
@@ -413,7 +441,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         return LRESULT(at);
                     }
                 }
-                let through = if c.dwData == 0 { forward_appbar(w, c) } else { forward(m, w, l) };
+                let through = if c.dwData == 0 { answer_appbar(w, c) } else { forward(m, w, l) };
                 if c.dwData != 1 || c.lpData.is_null() {
                     return through;
                 }
@@ -445,9 +473,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 let bar = lend_tasks(h);
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 let mut first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
+                let mut back = false;
                 if first.is_some_and(|f| f != h) {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
+                    back = first == Some(h);
                 }
                 let mut ask = vec![];
                 let dead = HOST.with_borrow_mut(|host| {
@@ -455,6 +485,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let n = host.icons.len();
                     host.icons.retain(|i| IsWindow(Some(hwnd(i.hwnd))).as_bool());
                     ask = host.restart.tick(bar, first == Some(h), &host.icons, window_pid);
+                    if back {
+                        let more = without_icon(crate::wins::all().into_iter().map(id), &host.icons, window_pid);
+                        ask.extend(more.into_iter().filter(|w| !ask.contains(w)).collect::<Vec<_>>());
+                    }
                     (n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
                 });
                 if let Some((p, i)) = dead {
@@ -615,6 +649,10 @@ mod tests {
         assert_eq!(go(&mut l, wire(ADD, 7, 5, "Zażółć")), Some(true));
         assert_eq!((l[0].tip.as_str(), l[0].hwnd, l[0].callback), ("Zażółć", -256, 1234));
         assert_eq!(go(&mut l, wire(MODIFY, 7, 4, "Zażółć")), Some(false), "same tip, nothing to redraw");
+        let mut version = wire(SETVERSION, 7, 0, "");
+        version[8 + 800] = 4;
+        assert_eq!(go(&mut l, version.clone()), Some(true), "clicks are sent differently now");
+        assert_eq!((l[0].version, go(&mut l, version)), (4, Some(false)));
         assert_eq!(go(&mut l, wire(DELETE, 7, 0, "")), Some(true));
         assert!(l.is_empty());
     }
@@ -641,6 +679,21 @@ mod tests {
         assert_eq!(l[0].pin_key, key);
     }
     #[test]
+    fn an_icon_by_number_leaves_the_one_by_guid_alone() {
+        let mut l = vec![];
+        let go = |l: &mut Vec<Icon>, what: u32, guid: u128, tip: &str| {
+            let flags = NIF_TIP.0 | if guid != 0 { NIF_GUID.0 } else { 0 };
+            apply(l, &Request { guid, ..parse(&wire(what, 7, flags, tip)).unwrap() }, |_| None, drop)
+        };
+        go(&mut l, ADD, 5, "Named");
+        go(&mut l, MODIFY, 0, "Renamed");
+        assert_eq!((l.len(), l[0].tip.as_str()), (1, "Renamed"), "it left out the GUID");
+        go(&mut l, ADD, 0, "Numbered");
+        assert_eq!(l.len(), 2);
+        go(&mut l, DELETE, 0, "");
+        assert_eq!((l.len(), l[0].tip.as_str()), (1, "Renamed"));
+    }
+    #[test]
     fn ask_once_for_an_icon_that_went_to_explorer() {
         let mut restart = Restart { bar: 10, ..Default::default() };
         let owner = |h| if h == 42 { 7 } else { 0 };
@@ -661,6 +714,18 @@ mod tests {
         assert!(restart.tick(12, true, &list, owner).is_empty());
         assert_eq!(restart.tick(12, true, &list, owner), [42], "one message even for two icons");
         assert!(restart.tick(12, true, &list, owner).is_empty());
+    }
+    #[test]
+    fn ask_again_only_who_has_no_icon() {
+        // Two windows each of a program whose icon came and one whose icon did not, and one of our own.
+        let owner = |h| match h {
+            1 | 2 => 7,
+            3 | 4 => 8,
+            _ => std::process::id(),
+        };
+        let icon = Icon { hwnd: 2, ..Default::default() };
+        assert_eq!(without_icon(1..=5, &[icon], owner), [3, 4]);
+        assert_eq!(without_icon(1..=5, &[], owner), [1, 2, 3, 4]);
     }
     #[test]
     fn skip_normal_deletes_returned_icons_and_reused_windows() {
@@ -702,6 +767,14 @@ mod tests {
         assert_eq!(parse(&[]), None);
         assert_eq!(parse(&[1; 40]), None);
         assert!(parse(&wire(ADD, 1, 0, "a")[..40]).is_some_and(|r| r.tip.is_empty()));
+    }
+    #[test]
+    fn only_the_hidden_taskbar_is_no_bar_that_waits() {
+        let bars = [hwnd(0x1_04D2), hwnd(-0x7FFF_FF00)];
+        assert!(names(LRESULT(0x1_04D2), &bars));
+        assert!(names(LRESULT(0x8000_0100), &bars), "without the sign");
+        assert!(!names(LRESULT(0x1_04D3), &bars), "the bar of another program");
+        assert!(!names(LRESULT(0x1_04D2), &[]));
     }
     #[test]
     fn appbar_wire_layout_matches_windows() {

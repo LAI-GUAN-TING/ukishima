@@ -155,7 +155,9 @@ fn moment(v: &Value) -> Option<i64> {
     let part = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<i64>().ok());
     let mut t = day.days() * DAY;
     if s.len() > 10 {
-        t += part(11..13)? * 3600 + part(14..16)? * 60 + part(17..19).unwrap_or(0);
+        // In 12:30+05:30 the digits at 17..19 belong to the offset.
+        let seconds = if s.as_bytes().get(16) == Some(&b':') { part(17..19)? } else { 0 };
+        t += part(11..13)? * 3600 + part(14..16)? * 60 + seconds;
     }
     // `+02:00` at the end.
     let zone = s.len().checked_sub(6).and_then(|i| s.get(i..)).filter(|z| s.len() > 19 && z.starts_with(['+', '-']) && z.as_bytes()[3] == b':');
@@ -178,14 +180,11 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
 }
 
-/// Session files arrive in descending modification order. A later write can be
-/// unrelated to limits, so compare the readings themselves until no newer one can fit.
+/// The time of a session file says little: what was written last can be about something else, and Windows may still show an
+/// older time than what is in it already. So the readings themselves are compared.
 pub fn newest_codex<T>(files: &[(i64, T)], signed_in: Option<i64>, read: impl Fn(&T) -> Option<Vec<u8>>) -> Option<Plan> {
     let mut best: Option<Plan> = None;
     for (at, file) in files {
-        if signed_in.is_some_and(|t| *at <= t) || best.as_ref().is_some_and(|p| p.seen >= *at) {
-            break;
-        }
         let Some(bytes) = read(file) else { continue };
         // File timestamps alone cannot establish which side of a sign-in a reading belongs to.
         let fallback = if signed_in.is_some() { 0 } else { *at };
@@ -305,6 +304,15 @@ mod tests {
         assert_eq!(codex(f, 100).unwrap().windows, [win(46.0, 99, 18000), win(61.0, 110, 7 * DAY)]);
     }
     #[test]
+    fn a_newer_reading_counts_even_in_a_file_that_looks_older() {
+        let line = |at: i64, used: i64| format!(r#"{{"timestamp":{at},"payload":{{"type":"token_count","rate_limits":{{"primary":{{"used_percent":{used},"resets_at":700}}}}}}}}"#);
+        let files = [(300, line(100, 10)), (50, line(200, 20))];
+        for signed_in in [None, Some(150)] {
+            let p = newest_codex(&files, signed_in, |s| Some(s.clone().into_bytes())).unwrap();
+            assert_eq!((p.seen, p.windows[0].used), (200, 20.0));
+        }
+    }
+    #[test]
     fn switching_accounts_waits_for_a_new_reading() {
         let line = r#"{"timestamp":90,"payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":99,"resets_at":700}}}}"#;
         let files = [(130, line), (119, line)];
@@ -358,6 +366,10 @@ mod tests {
     fn knows_moments() {
         let m = |s: &str| moment(&Value::String(s.into()));
         assert_eq!(m("1970-01-01T02:00:00+02:00"), Some(0));
+        assert_eq!(m("1970-01-01T05:30+05:30"), Some(0));
+        assert_eq!(m("1969-12-31T16:00-08:00"), Some(0));
+        assert_eq!(m("1970-01-01T05:30:07+05:30"), Some(7));
+        assert_eq!(m("1970-01-01T00:01Z"), Some(60));
         assert_eq!(m("1970-01-01T00:00:05.250Z"), Some(5));
         assert_eq!(moment(&serde_json::json!(1_700_000_000_000i64)), Some(1_700_000_000));
         assert_eq!((m("soon"), m("1970-01-01T"), m("ąęśćżźółnń")), (None, None, None));

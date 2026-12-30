@@ -276,6 +276,11 @@ pub struct Page {
     pub out: Out,
 }
 
+/// Live window pictures are drawn above our visuals, so a gliding ring would pass behind them.
+fn ring_spring(follow: Option<Spring>, has_thumbs: bool) -> Option<Spring> {
+    follow.filter(|_| !has_thumbs)
+}
+
 impl Page {
     fn new(cx: &Cx, glass: &Glass) -> Result<Page> {
         let c = &cx.gfx.compositor;
@@ -399,7 +404,8 @@ impl Page {
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
-                self.ring.as_ref().unwrap().go(px(r, k), q * k, cx.motion.follow(), Duration::ZERO)?;
+                let spring = ring_spring(cx.motion.follow(), !self.out.thumbs.is_empty());
+                self.ring.as_ref().unwrap().go(px(r, k), q * k, spring, Duration::ZERO)?;
             }
             None => {
                 if let Some(f) = self.ring.take() {
@@ -577,10 +583,23 @@ impl Page {
             self.gone.push((self.above.clone(), v, Instant::now() + out));
         }
         self.out.sprites = list;
+        // New ones came in on top.
+        self.raise_held()
+    }
+    fn raise_held(&self) -> Result<()> {
+        if let Some((holder, _)) = self.held.as_ref().and_then(|k| self.sprites.get(k)?.pic.as_ref()) {
+            let kids = self.above.Children()?;
+            kids.Remove(holder)?;
+            kids.InsertAtTop(holder)?;
+        }
         Ok(())
     }
-    /// Put a held sprite under the pointer.
-    pub fn carry(&self, key: &str, x: f32, k: f32) -> Result<()> {
+    /// Hold a sprite under the pointer, in front of the others.
+    pub fn carry(&mut self, key: &str, x: f32, k: f32) -> Result<()> {
+        if self.held.as_deref() != Some(key) {
+            self.held = Some(key.into());
+            self.raise_held()?;
+        }
         if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
             glide(&l.0, ((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
         }
@@ -954,5 +973,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn ring_skips_glide_when_live_thumbnails_are_present() {
+        let s = Some(Spring::new(18.0, 0.9));
+        assert_eq!(ring_spring(s, false), s);
+        assert_eq!(ring_spring(s, true), None);
+        assert_eq!(ring_spring(None, false), None);
+        assert_eq!(ring_spring(None, true), None);
     }
 }

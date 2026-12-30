@@ -83,7 +83,7 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
 
 /// `yt lofi` and friends. Returns the label and the address.
 pub fn shortcut(query: &str) -> Option<(&'static str, String)> {
-    let (key, rest) = query.trim().split_once(' ')?;
+    let (key, rest) = query.trim().split_once(char::is_whitespace)?;
     let rest = rest.trim();
     if rest.is_empty() {
         return None;
@@ -104,7 +104,7 @@ pub fn encode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// `example.com/x` typed into search is an address, `file.txt` is not.
+/// `example.com/x`, `localhost:3000` or `192.168.1.1` typed into search is an address, `file.txt` is not.
 pub fn as_url(q: &str) -> Option<String> {
     let q = q.trim();
     if q.contains(char::is_whitespace) {
@@ -115,9 +115,18 @@ pub fn as_url(q: &str) -> Option<String> {
     }
     let host = q.split(['/', '?', '#']).next()?;
     let (host, port) = host.split_once(':').unwrap_or((host, "443"));
+    port.parse::<u16>().ok()?;
+    // Things on this PC or in the house seldom have a certificate.
+    if host.eq_ignore_ascii_case("localhost") {
+        return Some(format!("http://{q}"));
+    }
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        let near = ip.is_loopback() || ip.is_private() || ip.is_link_local();
+        return Some(format!("{}://{q}", if near { "http" } else { "https" }));
+    }
     let tld = host.rsplit('.').next()?.to_ascii_lowercase();
     let known = ["com", "org", "net", "io", "dev", "pl", "eu", "de", "uk", "app", "ai", "gg", "tv", "me", "co", "gov", "edu", "xyz", "rs"];
-    (host.contains('.') && !host.starts_with('.') && !host.contains('@') && port.parse::<u16>().is_ok() && known.contains(&tld.as_str())).then(|| format!("https://{q}"))
+    (host.contains('.') && !host.starts_with('.') && !host.contains('@') && known.contains(&tld.as_str())).then(|| format!("https://{q}"))
 }
 
 #[cfg(test)]
@@ -152,6 +161,13 @@ mod tests {
     fn urls_and_shortcuts() {
         assert_eq!(as_url("github.com/x").as_deref(), Some("https://github.com/x"));
         assert_eq!(as_url("notes.txt"), None);
+        for q in ["localhost", "LocalHost:3000/app", "127.0.0.1:8080", "192.168.1.1", "10.0.0.2/admin"] {
+            assert_eq!(as_url(q), Some(format!("http://{q}")), "{q}");
+        }
+        assert_eq!(as_url("1.1.1.1").as_deref(), Some("https://1.1.1.1"));
+        for q in ["1.2.3", "300.1.1.1", "192.168.1.1:x", "localhost.txt"] {
+            assert_eq!(as_url(q), None, "{q}");
+        }
         assert_eq!(as_url("hello world.com"), None);
         for q in ["GITHUB.COM", "example.com:8443/x", "example.com?q=a.b", "example.com#top"] {
             assert_eq!(as_url(q), Some(format!("https://{q}")));
@@ -162,5 +178,13 @@ mod tests {
         }
         assert_eq!(shortcut("yt lo fi").unwrap().1, "https://www.youtube.com/results?search_query=lo%20fi");
         assert_eq!(encode("zażółć"), "za%C5%BC%C3%B3%C5%82%C4%87");
+    }
+    #[test]
+    fn shortcuts_accept_pasted_whitespace_and_full_width_spaces() {
+        for q in ["yt\tlo fi", "yt\u{3000}lo fi", "yt\u{a0} lo fi"] {
+            assert_eq!(shortcut(q), shortcut("yt lo fi"), "{q}");
+        }
+        assert_eq!(shortcut("yt\t "), None);
+        assert_eq!(shortcut("ytlo fi"), None);
     }
 }

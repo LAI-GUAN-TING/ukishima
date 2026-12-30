@@ -7,7 +7,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 use windows::core::*;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
-use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Foundation::{E_ACCESSDENIED, PROPERTYKEY};
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
@@ -145,8 +145,10 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
 
 type Control = (IAudioSessionControl2, ISimpleAudioVolume, String);
 fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
+    controls_of(&unsafe { d.Activate(CLSCTX_ALL, None)? })
+}
+fn controls_of(m: &IAudioSessionManager2) -> Result<Vec<Control>> {
     unsafe {
-        let m: IAudioSessionManager2 = d.Activate(CLSCTX_ALL, None)?;
         let l = m.GetSessionEnumerator()?;
         let mut out = vec![];
         for i in 0..l.GetCount()? {
@@ -185,11 +187,14 @@ pub struct Ears {
     listener: ComObject<Listener>,
     /// Our event subscriptions. Must be kept alive, and renewed on each call to `recording`.
     held: Vec<(IAudioSessionManager2, Vec<Control>)>,
+    /// Microphones Windows or a security program keeps from us. Some ask the user every time, so they are left alone
+    /// until they are plugged in anew.
+    refused: Vec<String>,
 }
 impl Ears {
     /// `changed` is called on other threads and must return at once. After it, ask `recording` again.
     pub fn new(changed: impl Fn() + 'static) -> Result<Ears> {
-        let ears = Ears { e: enumerator()?, listener: ComObject::new(Listener(Box::new(changed))), held: vec![] };
+        let ears = Ears { e: enumerator()?, listener: ComObject::new(Listener(Box::new(changed))), held: vec![], refused: vec![] };
         unsafe { ears.e.RegisterEndpointNotificationCallback(&ears.listener.to_interface::<IMMNotificationClient>())? };
         Ok(ears)
     }
@@ -203,14 +208,30 @@ impl Ears {
                 list.iter().for_each(|c| drop(c.0.UnregisterAudioSessionNotification(&on_state)));
             }
             let Ok(all) = self.e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return out };
-            for d in (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()) {
-                let Ok(m) = d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+            let all: Vec<_> = (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()).filter_map(|d| Some((d.GetId().map(take).ok()?, d))).collect();
+            self.refused.retain(|r| all.iter().any(|d| d.0 == *r));
+            for (id, d) in all {
+                if self.refused.contains(&id) {
+                    continue;
+                }
+                let m = match d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        if e.code() == E_ACCESSDENIED {
+                            self.refused.push(id);
+                        }
+                        continue;
+                    }
+                };
                 let _ = m.RegisterSessionNotification(&on_new);
-                // Looks unused, but Windows only reports new sessions after we've counted the existing ones...
-                let _ = m.GetSessionEnumerator().and_then(|l| l.GetCount());
-                let list = controls(&d).unwrap_or_default();
-                list.iter().for_each(|c| drop(c.0.RegisterAudioSessionNotification(&on_state)));
-                out.extend(sessions(&d).into_iter().filter(|s| s.playing && !s.exe.is_empty()).map(|s| s.exe));
+                // Windows only reports new sessions after the existing ones have been counted, which this does.
+                let list = controls_of(&m).unwrap_or_default();
+                for (c, _, exe) in &list {
+                    let _ = c.RegisterAudioSessionNotification(&on_state);
+                    if !exe.is_empty() && c.GetState().is_ok_and(|s| s == AudioSessionStateActive) {
+                        out.push(exe.clone());
+                    }
+                }
                 self.held.push((m, list));
             }
         }
@@ -395,6 +416,13 @@ fn rank(app: &str, playing: &[Session], peak: f32, usual: bool) -> (bool, bool, 
     (playing.iter().any(its), usual && peak > 0.0, peak)
 }
 
+/// All channels as one. Headphones that pretend to have eight get music on two of them. The silent ones do not count, or it would
+/// be four times too quiet to dance to.
+fn together(frame: &[f32]) -> f32 {
+    let (sum, loud) = frame.iter().filter(|s| **s != 0.0).fold((0.0, 0), |(sum, n), s| (sum + s, n + 1));
+    sum / loud.max(frame.len().min(2)) as f32
+}
+
 const N: usize = 1024;
 fn capture(me: u32, app: &str, post: &Post<[f32; BANDS]>, flat: &mut bool) -> Result<()> {
     unsafe {
@@ -427,7 +455,7 @@ fn capture(me: u32, app: &str, post: &Post<[f32; BANDS]>, flat: &mut bool) -> Re
                 cap.GetBuffer(&mut p, &mut n, &mut flags, None, None)?;
                 let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || p.is_null();
                 for i in 0..n as usize {
-                    let s = if silent { 0.0 } else { (0..channels).map(|k| *(p as *const f32).add(i * channels + k)).sum::<f32>() / channels as f32 };
+                    let s = if silent { 0.0 } else { together(std::slice::from_raw_parts((p as *const f32).add(i * channels), channels)) };
                     ring[at] = s;
                     at = (at + 1) % N;
                 }
@@ -552,6 +580,13 @@ mod tests {
             assert_eq!(top, band, "{hz} Hz: {b:?}");
         }
         assert!(bands(&vec![0.0; N], 0, 48000.0).iter().all(|db| *db < SILENCE + 1.0));
+    }
+    #[test]
+    fn music_is_as_loud_on_eight_channels_as_on_two() {
+        assert_eq!(together(&[0.5, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), together(&[0.5, 0.3]));
+        // One side of two stays half as loud, and a film on all of them is their average.
+        assert_eq!((together(&[0.5, 0.0]), together(&[0.4]), together(&[0.0; 6])), (0.25, 0.4, 0.0));
+        assert!((together(&[0.4; 8]) - 0.4).abs() < 1e-6);
     }
     #[test]
     fn silence_settles_to_exact_zero_and_goes_idle() {

@@ -182,7 +182,7 @@ fn steam_libs() -> Vec<PathBuf> {
     let Some(root) = reg_text(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath") else { return vec![] };
     let mut libs = vec![PathBuf::from(&root)];
     if let Ok(t) = std::fs::read_to_string(PathBuf::from(&root).join("steamapps/libraryfolders.vdf")) {
-        libs.extend(vdf(&t, "path").into_iter().map(|p| PathBuf::from(p.replace("\\\\", "\\"))));
+        libs.extend(vdf(&t, "path").into_iter().map(PathBuf::from));
     }
     let mut seen = std::collections::HashSet::new();
     libs.retain(|p| seen.insert(p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()));
@@ -261,7 +261,13 @@ fn drawn(it: &IShellItem, px: i32) -> Option<Pixels> {
         if flags & GIL_NOTFILENAME == 0 {
             SHDefExtractIconW(PCWSTR(path.as_ptr()), index, 0, Some(&mut h), None, px as u32).ok().ok()?;
         } else {
-            x.Extract(PCWSTR(path.as_ptr()), index as u32, Some(&mut h), None, px as u32).ok()?;
+            // Nothing comes back for a size the program does not have, and the usual way puts a frame around a small icon.
+            for s in [px, 128, 64, 48, 32] {
+                x.Extract(PCWSTR(path.as_ptr()), index as u32, Some(&mut h), None, s as u32).ok()?;
+                if !h.is_invalid() {
+                    break;
+                }
+            }
         }
         let p = image::from_hicon(h);
         let _ = DestroyIcon(h);

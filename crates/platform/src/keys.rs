@@ -207,10 +207,10 @@ impl Machine {
                 } else if !self.down[VK_LWIN.0 as usize] && !self.down[VK_RWIN.0 as usize] {
                     self.win_async = false;
                     let active = std::mem::replace(&mut self.win, false);
-                    if active && !self.used && (on.win || on.win_only || self.kept) {
+                    if active && !self.used && (self.kept || !self.with && (on.win || on.win_only)) {
                         // Again, for those who hold Win back and give it to Windows only after the other key.
                         out.mask = true;
-                        if !self.kept && !self.with {
+                        if !self.kept {
                             out.key = Some(Key::Win);
                         }
                     }
@@ -257,7 +257,7 @@ impl Machine {
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::Switch(self.shift)) };
         }
         // Ctrl+Esc is the standard Windows fallback for Start; Ctrl+Shift+Esc stays Task Manager.
-        if on.win && v == VK_ESCAPE && !self.win && !self.alt && !self.shift && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
+        if (on.win || on.win_only) && v == VK_ESCAPE && !self.win && !self.alt && !self.shift && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
             return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Win) };
         }
         if on.switching && self.alt {
@@ -318,6 +318,10 @@ thread_local! {
 
 const OURS: usize = 0x534d_4f4f;
 
+fn should_probe_deaf(vk: u16, down: bool, win_held: bool, other_mod_held: bool, want_win: bool) -> bool {
+    down && matches!(VIRTUAL_KEY(vk), VK_LWIN | VK_RWIN) && want_win && !win_held && !other_mod_held
+}
+
 /// False if Windows did not take it.
 fn mask_key() -> bool {
     const NOTHING: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
@@ -373,7 +377,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let injected = k.flags.contains(LLKHF_INJECTED);
-                let on = On {
+                let mut on = On {
                     win_only: WIN_ONLY.load(Relaxed),
                     win: WIN.load(Relaxed),
                     alt_tab: ALT_TAB.load(Relaxed),
@@ -381,24 +385,31 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     clips: CLIPS.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
-                    // Tried out before it matters: once Windows has seen Win it is too late.
-                    deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
+                    deaf: false,
                 };
-                let v = STATE.with_borrow_mut(|(m, post)| {
-                    let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
-                    let v = VIRTUAL_KEY(k.vkCode as u16);
-                    if v == VK_SNAPSHOT || down && v == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
-                        SNIP.store(GetTickCount64(), Relaxed);
-                    }
-                    m.agree(k.vkCode as u16, Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) }, k.time);
-                    if on.switching && !m.alt && !held(VK_MENU) {
+                let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
+                let vk = k.vkCode as u16;
+                let v = VIRTUAL_KEY(vk);
+                if v == VK_SNAPSHOT || down && v == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
+                    SNIP.store(GetTickCount64(), Relaxed);
+                }
+                let h = Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) };
+                let probe = STATE.with_borrow_mut(|(m, post)| {
+                    m.agree(vk, h, k.time);
+                    if on.switching && !m.alt && !h.alt {
                         // Alt was released where we could not see it.
                         SWITCHING.store(false, Relaxed);
                         if let Some(p) = post.as_ref() {
                             p(Key::SwitchDone);
                         }
                     }
-                    let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
+                    let other_mod = h.ctrl || h.alt || h.shift || m.alt || m.shift || m.down[VK_LCONTROL.0 as usize] || m.down[VK_RCONTROL.0 as usize];
+                    should_probe_deaf(vk, down, m.win, other_mod, on.win || on.win_only)
+                });
+                // Tried out before it matters: once Windows has seen Win it is too late.
+                on.deaf = probe && !mask_key();
+                let v = STATE.with_borrow_mut(|(m, post)| {
+                    let v = m.step(vk, down, &on, k.time, injected);
                     if v.key == Some(Key::Native(VK_S.0, true)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
@@ -423,7 +434,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
 }
 
-/// Install the hook. Does nothing if it is already there.
+/// Install the hook. Does nothing if it is already there. If Windows refuses, the next call tries again.
 pub fn start(post: Post<Key>) {
     if THREAD.load(Relaxed) != 0 {
         return;
@@ -432,14 +443,12 @@ pub fn start(post: Post<Key>) {
     crate::util::thread("keys", move || unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         STATE.set((Machine::default(), Some(post)));
-        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
+        let Ok(h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) else { return };
         THREAD.store(GetCurrentThreadId(), Relaxed);
         let _ = tx.send(());
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {}
-        if let Ok(h) = h {
-            let _ = UnhookWindowsHookEx(h);
-        }
+        let _ = UnhookWindowsHookEx(h);
         THREAD.store(0, Relaxed);
     });
     let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
@@ -733,7 +742,7 @@ mod tests {
             &[(SHIFT, true), (LWIN, true), (LWIN, false), (SHIFT, false)][..],
             &[(LWIN, true), (SHIFT, true), (SHIFT, false), (LWIN, false)][..],
         ] {
-            assert!(run(&mut Machine::default(), &ALL, keys).iter().all(|v| v.key.is_none()));
+            assert!(run(&mut Machine::default(), &ALL, keys).iter().all(|v| !v.swallow && !v.mask && v.key.is_none()));
         }
         // Win+Shift+1 still launches a new window and masks Windows Start on release, in either modifier order.
         for keys in [
@@ -759,11 +768,45 @@ mod tests {
         assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::Win) });
         assert_eq!(v[2], Verdict { swallow: true, ..Default::default() }, "holding the key does not repeat");
         assert!(v[3].swallow && !v[4].swallow);
+        // During a game too, where only Win alone is ours.
+        let game = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
+        let v = run(&mut Machine::default(), &game, &[(CTRL, true), (ESC, true), (ESC, false), (CTRL, false)]);
+        assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::Win) });
+        assert!(v[2].swallow && !v[3].swallow);
+        let v = run(&mut Machine::default(), &game, &[(CTRL, true), (VK_LSHIFT.0, true), (ESC, true), (ESC, false)]);
+        assert!(v.iter().all(|v| *v == Verdict::default()));
         // Ctrl+Shift+Esc stays Task Manager, and handing Win back to Windows leaves Ctrl+Esc alone.
         let v = run(&mut Machine::default(), &ALL, &[(CTRL, true), (VK_LSHIFT.0, true), (ESC, true), (ESC, false)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
         let v = run(&mut Machine::default(), &On { win: false, ..ALL }, &[(CTRL, true), (ESC, true), (ESC, false), (CTRL, false)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
+    fn ctrl_win_in_either_order_emits_no_mask_or_key() {
+        const CTRL: u16 = VK_LCONTROL.0;
+        for on in [ALL, On { win: false, ..ALL }] {
+            for keys in [
+                &[(LWIN, true), (CTRL, true), (CTRL, false), (LWIN, false)][..],
+                &[(LWIN, true), (CTRL, true), (LWIN, false), (CTRL, false)][..],
+                &[(CTRL, true), (LWIN, true), (LWIN, false), (CTRL, false)][..],
+                &[(CTRL, true), (LWIN, true), (CTRL, false), (LWIN, false)][..],
+            ] {
+                assert!(run(&mut Machine::default(), &on, keys).iter().all(|v| *v == Verdict::default()));
+            }
+        }
+    }
+    #[test]
+    fn deaf_probe_runs_only_on_fresh_lone_win_press() {
+        for win in [LWIN, VK_RWIN.0] {
+            assert!(should_probe_deaf(win, true, false, false, true));
+            assert!(!should_probe_deaf(win, true, false, false, false));
+            assert!(!should_probe_deaf(win, true, false, true, true));
+            assert!(!should_probe_deaf(win, true, true, false, true));
+            assert!(!should_probe_deaf(win, false, false, false, true));
+        }
+        for other in [VK_LCONTROL.0, 0x41] {
+            assert!(!should_probe_deaf(other, true, false, false, true));
+        }
     }
     #[test]
     fn everything_off_changes_nothing() {

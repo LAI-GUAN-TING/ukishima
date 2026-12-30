@@ -69,7 +69,7 @@ impl Time {
         }
         t.sure = true;
         if let Some(m) = rest.strip_prefix([':', '.']) {
-            t.m = Some(m.parse().ok().filter(|_| m.len() == 2)?);
+            t.m = Some(m.parse().ok().filter(|_| m.len() == 2 && m.bytes().all(|c| c.is_ascii_digit()))?);
             t.dotted = rest.starts_with('.') && pm.is_none();
             return Some(t);
         }
@@ -120,6 +120,8 @@ fn time_at(say: Say, low: &[String], at: usize) -> Option<(i64, usize, bool)> {
             i += 1;
         }
     }
+    // In front of a mere number "am" is an ordinary word: "Arzt am 3 Mai", "I am 5 minutes late".
+    let before = before.filter(|_| t.sure || low[at] != "am");
     let after = half(i).filter(|_| before.is_none() && t.pm.is_none());
     i += after.map_or(0, |h| h.1);
     t.pm = t.pm.or(before.or(after).map(|h| h.0));
@@ -271,6 +273,10 @@ pub fn duration(text: &str) -> Option<i64> {
 }
 fn length(say: Say, text: &str) -> Option<i64> {
     let t = text.trim().to_lowercase();
+    // Reject negative lengths instead of losing a minus or reading "1:-30" as 30 seconds.
+    if t.contains(['-', '−']) {
+        return None;
+    }
     if let Ok(m) = t.parse::<i64>() {
         return (1..=1440).contains(&m).then(|| m * 60);
     }
@@ -300,9 +306,12 @@ fn length(say: Say, text: &str) -> Option<i64> {
         Some(())
     };
     let mut last = ' ';
-    for c in t.chars() {
+    let mut chars = t.chars().peekable();
+    while let Some(c) = chars.next() {
         let before = std::mem::replace(&mut last, c);
-        if c.is_ascii_digit() {
+        // A fraction can start a number (".5h", "1h .5m"), but the comma in "1h,30m" separates units.
+        let fraction = matches!(c, '.' | ',') && before.is_whitespace() && chars.peek().is_some_and(char::is_ascii_digit);
+        if c.is_ascii_digit() || fraction {
             if !unit.is_empty() {
                 flush(&mut num, &mut unit)?;
             } else if !num.is_empty() && before.is_whitespace() {
@@ -339,6 +348,9 @@ mod tests {
         let p = |s: &str| read(&some(), s, t, t).map(|e| (e.title, e.day, e.minutes));
         assert_eq!(p("Dentist 3pm"), Some(("Dentist".into(), t, Some(900))));
         assert_eq!(p("Dentist at 3 pm tomorrow"), Some(("Dentist".into(), t.add(1), Some(900))));
+        assert_eq!(p("Call tomorrow 00:-5"), Some(("Call 00:-5".into(), t.add(1), None)));
+        assert_eq!(p("Call tomorrow 10:+5"), Some(("Call 10:+5".into(), t.add(1), None)));
+        assert_eq!(p("Call tomorrow 00:05"), Some(("Call".into(), t.add(1), Some(5))));
         assert_eq!(p("Dentist at 3 pm, room 5"), Some(("Dentist room 5".into(), t, Some(900))), "as with \"3pm,\"");
         assert_eq!(p("Dentysta jutro o 15:30"), Some(("Dentysta".into(), t.add(1), Some(930))));
         assert_eq!(p("Call Sam on Friday"), Some(("Call Sam".into(), t.add(1), None)));
@@ -398,6 +410,14 @@ mod tests {
             ("de", "Zahnarzt morgen um 15 Uhr", "Zahnarzt", 1, Some(900)),
             ("de", "Zahnarzt übermorgen 15 Uhr 30", "Zahnarzt", 2, Some(930)),
             ("de", "Essen am Samstag 12.30 Uhr", "Essen", 2, Some(750)),
+            ("de", "Arzt am 3 Mai", "Arzt am 3 Mai", 0, None),
+            ("de", "Am 3. Mai zum Arzt", "Am 3. Mai zum Arzt", 0, None),
+            ("de", "Am 3 Aufgaben arbeiten morgen", "Am 3 Aufgaben arbeiten", 1, None),
+            ("de", "Say I am 5 minutes late", "Say I am 5 minutes late", 0, None),
+            ("de", "Zahnarzt morgen 10 am", "Zahnarzt", 1, Some(600)),
+            ("ko", "치과 PM 3시", "치과", 0, Some(900)),
+            ("ko", "치과 AM 12:00", "치과", 0, Some(0)),
+            ("ja", "PM 3:00 歯医者", "歯医者", 0, Some(900)),
             ("de", "Kino Sa 20 Uhr", "Kino", 2, Some(1200)),
             ("de", "Was tun", "Was tun", 0, None),
             ("fr", "Dentiste demain à 15h30", "Dentiste", 1, Some(930)),
@@ -464,6 +484,17 @@ mod tests {
         assert_eq!(p("Today read the Monday report"), Some(("read the Monday report".into(), t)));
     }
     #[test]
+    fn negative_durations_are_not_timers() {
+        for text in ["-5m", "1h -30m", "1h-30m", "1:-30", "-1:90", "−5m", "－5m"] {
+            assert_eq!(duration(text), None, "{text}");
+            assert_eq!(timer(&format!("timer {text}")), None, "{text}");
+        }
+        assert_eq!(duration("1h, 30m"), Some(5400));
+        assert_eq!(timer("timer 1.5h"), Some(5400));
+        assert_eq!(timer("timer 1:30"), Some(90));
+    }
+
+    #[test]
     fn durations() {
         for (s, v) in [
             ("25", 1500),
@@ -495,12 +526,17 @@ mod tests {
             ("5/10m", 0),
             ("1 30m", 0),
             ("1h, 30m", 5400),
+            ("5m.", 300),
+            ("1h,30m", 5400),
+            ("1h .5m", 3630),
+            (",5 min", 30),
             ("5 m", 300),
             ("5m!", 300),
         ] {
             assert_eq!(length(&some(), s).unwrap_or(0), v, "{s}");
         }
         for (s, v) in [
+            ("timer .5h", 1800),
             ("Timer 10 Minuten", 600),
             ("minuteur 1h 30min", 5400),
             ("计时10分钟", 600),

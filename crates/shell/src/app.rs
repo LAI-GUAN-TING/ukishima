@@ -739,7 +739,8 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        // Also during a game: a screen that it covers shows no wave, and the others are still looked at.
+        let dance = self.visible && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
             self.listening = player.clone();
@@ -1962,12 +1963,15 @@ impl App {
                 if st.apps == v {
                     return;
                 }
-                let gone: Vec<String> = st.apps.iter().map(|a| a.id.clone()).filter(|id| !v.iter().any(|a| a.id == *id)).collect();
-                if !gone.is_empty() {
-                    let mut icons = st.icons.borrow_mut();
-                    for id in &gone {
-                        icons.remove(id);
-                    }
+                let gone = st.apps.iter().filter(|a| !v.iter().any(|b| b.id == a.id));
+                // Before Windows knew a new app there was at best the icon of its window to be had. The first list
+                // is no news, though: only what could not be found comes again.
+                let first = st.apps.is_empty();
+                let new = v.iter().filter(|a| !st.apps.iter().any(|b| b.id == a.id));
+                let new = new.filter(|a| !first || matches!(st.icons.borrow().get(&a.id), Some(None)));
+                let other: Vec<String> = gone.chain(new).map(|a| a.id.clone()).collect();
+                if !other.is_empty() {
+                    st.icons.borrow_mut().retain(|k, _| !other.contains(k));
                     self.dirty |= topic::ICONS;
                 }
                 st.apps = v;
@@ -2155,7 +2159,8 @@ impl App {
         };
         let accent = match cfg.look.accent.as_str() {
             "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
-            c => Color::parse(c),
+            // The file can say any colour, also one that would be lost on dark glass.
+            c => Color::parse(c).map(|c| if dark { smooth_core::color::readable(c) } else { c }),
         };
         let accent = accent.unwrap_or(self.st.accent);
         self.motion = Motion {
@@ -3034,7 +3039,12 @@ impl App {
 
     fn tray(&mut self, e: tray::Event) {
         match e {
-            tray::Event::Icons(v) => {
+            tray::Event::Icons(mut v) => {
+                // Without words of its own, an icon goes by the name of its program.
+                for i in v.iter_mut().filter(|i| i.available() && i.tip.trim().is_empty()) {
+                    let id = self.st.app_of(util::process_path(tray::owner_pid(i)).unwrap_or_default());
+                    i.tip = self.st.app_name(&id);
+                }
                 let mut icons = self.st.icons.borrow_mut();
                 icons.retain(|k, _| !k.starts_with("tray:"));
                 for (i, t) in v.iter().enumerate() {

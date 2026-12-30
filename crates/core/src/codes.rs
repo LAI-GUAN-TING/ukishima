@@ -68,15 +68,25 @@ fn plausible(tok: &str) -> bool {
     (6..=8).contains(&n) && digits >= 1 && tok.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
+/// What a code is called right before or after it.
+const NAMES: [&str; 17] = ["code", "otp", "kod", "código", "codigo", "codice", "код", "kód", "kodu", "kodunuz", "mã xác minh", "mã xác thực", "码", "碼", "コード", "番号", "번호"];
+
 /// Something like `2024` is most likely a year. It is a code right after words that say so: "code is 2024", "Kod: 2024".
 fn said_to_be(before: &str, after: &str) -> bool {
-    const NAMES: [&str; 17] = ["code", "otp", "kod", "código", "codigo", "codice", "код", "kód", "kodu", "kodunuz", "mã xác minh", "mã xác thực", "码", "碼", "コード", "番号", "번호"];
     // The start of a date, a time or a number.
     if after.starts_with(['-', '/', ':']) || after.strip_prefix('.').is_some_and(|a| a.starts_with(|c: char| c.is_ascii_digit())) {
         return false;
     }
     let before = before.trim_end().to_lowercase();
     [":", "：", " is", " to", "是", "为", "為", "は"].iter().any(|s| before.strip_suffix(s).is_some_and(|b| NAMES.iter().any(|n| b.trim_end().ends_with(n))))
+}
+/// The other way around: "2024 is your login code". Close to it, as "2026 is your year to learn to code" is about the year.
+fn said_after(after: &str) -> bool {
+    const YOURS: [&str; 14] = ["is your", "to twój", "to twoj", "ist dein", "ist ihr", "est votre", "est ton", "es tu", "es su", "è il tuo", "è il suo", "é o seu", "é o teu", "je váš"];
+    let after = after.to_lowercase();
+    let sentence = after.split(['.', ',', ':', ';', '!', '?', '\n']).next().unwrap_or("");
+    let rest = YOURS.iter().find_map(|y| sentence.strip_prefix(' ')?.strip_prefix(y)?.strip_prefix(' '));
+    rest.is_some_and(|r| r.split_whitespace().take(4).any(|w| NAMES.iter().any(|n| w.ends_with(n))))
 }
 
 pub fn find(text: &str) -> Option<String> {
@@ -116,8 +126,12 @@ pub fn find(text: &str) -> Option<String> {
         (b.0 == end + 1 && [a, b].iter().all(|t| t.1.bytes().all(|c| c.is_ascii_digit()))).then(|| bytes[end])
     };
     for i in 2..toks.len() {
-        let first = sign(&toks[i - 2], &toks[i - 1]);
-        if first.is_some() && first == sign(&toks[i - 1], &toks[i]) {
+        let (a, b, c) = (&toks[i - 2], &toks[i - 1], &toks[i]);
+        let (first, second) = (sign(a, b), sign(b, c));
+        // "(800) 555-0199" and "800 555-0199" are also ten-digit phone numbers.
+        let area = a.0 > 0 && bytes[a.0 - 1] == '(' && matches!(&bytes[a.0 + a.1.len()..b.0], [')'] | [')', ' ']);
+        let phone = [a.1.len(), b.1.len(), c.1.len()] == [3, 3, 4] && a.1.bytes().all(|c| c.is_ascii_digit()) && (area || matches!(first, Some(' ' | '-'))) && matches!(second, Some(' ' | '-'));
+        if first.is_some() && first == second || phone {
             toks[i - 2..=i].iter_mut().for_each(|t| t.2 = true);
         }
     }
@@ -130,7 +144,10 @@ pub fn find(text: &str) -> Option<String> {
         }
     }
     let part = |r: &[char]| r.iter().collect::<String>();
-    let year = |at: usize, t: &str| like_a_year(t) && !said_to_be(&part(&bytes[..at]), &part(&bytes[at + 4..]));
+    let year = |at: usize, t: &str| {
+        let after = part(&bytes[at + 4..]);
+        like_a_year(t) && !said_to_be(&part(&bytes[..at]), &after) && !said_after(&after)
+    };
     cands.extend(toks.iter().filter(|t| !t.2 && plausible(&t.1) && !year(t.0, &t.1)).map(|t| (t.0, t.1.clone())));
     cands.into_iter().min_by_key(|(at, c)| (c.len() != 6, (*at as i64 - hint_at as i64).abs())).map(|c| c.1)
 }
@@ -179,6 +196,20 @@ mod tests {
             assert_eq!(find(t), None, "{t}");
         }
         assert_eq!(find("Your code is 4821, valid until 2026").as_deref(), Some("4821"));
+        for t in [
+            "2024 is your verification code",
+            "2024 is your Google Account verification code. Don't share it",
+            "Uber: 2024 is your one-time passcode",
+            "2024 to Twój kod weryfikacyjny",
+            "2024 ist dein Bestätigungscode",
+            "2024 est votre code de vérification",
+            "2024 es tu código de acceso",
+        ] {
+            assert_eq!(find(t).as_deref(), Some("2024"), "{t}");
+        }
+        for t in ["2026 is your year to learn to code", "2026 is your year! Use code SAVE", "2026 is the last year to verify", "2026 code review"] {
+            assert_eq!(find(t), None, "{t}");
+        }
     }
     #[test]
     fn telephone_numbers_are_no_codes() {
@@ -188,6 +219,18 @@ mod tests {
         // A date after the code does not make it one.
         assert_eq!(find("Login code 482913 24-12-2026 14:30").as_deref(), Some("482913"));
         assert_eq!(find("Login code 482 913, valid until 24.12.2026").as_deref(), Some("482913"));
+    }
+    #[test]
+    fn mixed_phone_separators_are_not_codes() {
+        for phone in ["(202) 555-0199", "(202)555-0199", "+1 (202) 555-0199", "202 555-0199", "202-555 0199"] {
+            assert_eq!(find(&format!("Login help: call {phone}.")), None, "{phone}");
+            assert_eq!(find(&format!("Your verification code is 7391. Questions? Call {phone}.")).as_deref(), Some("7391"), "{phone}");
+            assert_eq!(find(&format!("Questions? Call {phone}. Your verification code is 7391.")).as_deref(), Some("7391"), "{phone}");
+            assert_eq!(find(&format!("Your verification code is 482 913. Questions? Call {phone}.")).as_deref(), Some("482913"), "{phone}");
+        }
+        for code in ["482 913", "482-913"] {
+            assert_eq!(find(&format!("Your login code is {code}")).as_deref(), Some("482913"), "{code}");
+        }
     }
     #[test]
     fn ignores() {
