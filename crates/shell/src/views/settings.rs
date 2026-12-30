@@ -455,6 +455,11 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
+            l.pick(
+                ours("Remind before events", "行程開始前提醒", "日程开始前提醒"),
+                ours("Minutes. For your calendars and for what you wrote down with a time", "分鐘。Google 日曆和你自己寫了時間的行程都會提醒", "分钟。Google 日历和你自己写了时间的日程都会提醒"),
+                picks!(cfg.home.remind_minutes, home.remind_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15, "30" => 30, "60" => 60),
+            );
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }

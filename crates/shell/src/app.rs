@@ -741,7 +741,8 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Minute => {
-                self.st.now = util::local_now();
+                let was = std::mem::replace(&mut self.st.now, util::local_now());
+                self.remind(was);
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
@@ -3117,6 +3118,27 @@ impl App {
         }
     }
 
+    /// Tell about what will begin.
+    fn remind(&mut self, last: i64) {
+        use smooth_core::date::{minutes, soon};
+        let (st, before) = (&self.st, self.st.cfg.home.remind_minutes * 60);
+        if before == 0 {
+            return;
+        }
+        let events = st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, &e.title, e.place.as_str()));
+        // Without a time they are kept at midnight.
+        let own = st.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, &e.title, ""));
+        let due: Vec<_> = events.chain(own).filter(|e| soon(e.0, before, last, st.now)).collect();
+        let Some(first) = due.iter().min_by_key(|e| e.0) else { return };
+        let names = due.iter().filter(|e| e.0 == first.0).map(|e| e.1.as_str()).collect::<Vec<_>>().join(ours(", ", "、", "、"));
+        let when = [&st.clock(minutes(first.0)), first.2].join("  ");
+        let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
+        self.say(&names, when.trim_end());
+        if let Some(t) = &mut self.st.toast {
+            // Long enough for somebody who has just left the desk.
+            t.until = t.until.max(Instant::now() + Duration::from_secs(20));
+        }
+    }
     fn timer_done(&mut self) {
         self.log_focus(true);
         let Some(t) = self.st.timer.take() else { return };

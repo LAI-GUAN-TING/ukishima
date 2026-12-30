@@ -227,6 +227,8 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// So many minutes before an event the pill tells; 0 for never.
+    pub remind_minutes: i64,
     /// Playlists and songs in the panel of the music button.
     pub songs: Vec<crate::songs::Song>,
     /// The personal mixes have been put there once; whoever removes one does not get it back.
@@ -379,6 +381,7 @@ impl Default for Home {
             notifications: false,
             calendar: true,
             focus_minutes: 25,
+            remind_minutes: 10,
             songs: vec![],
             mixes: false,
             sung: true,
@@ -513,6 +516,7 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
