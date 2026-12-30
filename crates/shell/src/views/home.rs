@@ -23,6 +23,9 @@ fn tabs(st: &State) -> Vec<Tab> {
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
+    if st.tab == Tab::Lyrics && sings(st) {
+        return Some(Tab::Lyrics);
+    }
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied()).filter(|_| st.tab != Tab::Shut)
 }
@@ -33,6 +36,7 @@ fn named(t: Tab) -> (char, &'static str) {
         Tab::Notes => (g::BELL, tr("Notifications")),
         Tab::Day => (g::CALENDAR, tr("Calendar")),
         Tab::Clock | Tab::Shut => (g::TIMER, tr("Timer")),
+        Tab::Lyrics => (g::TEXT, ours("Lyrics", "歌詞", "歌词")),
     }
 }
 fn weeks(st: &State) -> usize {
@@ -63,7 +67,7 @@ fn coming(st: &State) -> Option<String> {
 }
 fn hero(st: &State) -> f32 {
     if playing(st).is_some() {
-        14.0 + 40.0 + 12.0 + 92.0 + if lyrics(st).is_some() { 64.0 } else { 0.0 } + 12.0 + 18.0 + 12.0
+        14.0 + 40.0 + 12.0 + 92.0 + if beside(st).is_some() { 64.0 } else { 0.0 } + 12.0 + 18.0 + 12.0
     } else {
         14.0 + 50.0 + 22.0 + if coming(st).is_some() { 24.0 } else { 0.0 } + if st.cfg.home.media { 46.0 } else { 0.0 } + 14.0
     }
@@ -77,6 +81,7 @@ fn open_height(st: &State, t: Tab) -> f32 {
     match t {
         Tab::Day => 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0,
         Tab::Clock => 52.0 + 10.0 + 112.0,
+        Tab::Lyrics => 300.0,
         _ => LIST,
     }
 }
@@ -145,14 +150,28 @@ pub fn draw(ui: &mut Ui) {
     }
     let rows = rows(st, on);
     if rows > 0 {
-        let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
-        let all = if on == Tab::Todo { st.todos.iter().map(|t| todo_height(ui, &t.text, a.w)).sum() } else { rows as f32 * row_height(on) };
+        let extra = if matches!(on, Tab::Todo | Tab::Lyrics) { 0.0 } else { 34.0 };
+        let all = match on {
+            Tab::Todo => st.todos.iter().map(|t| todo_height(ui, &t.text, a.w)).sum(),
+            Tab::Lyrics => words(st).iter().map(|l| word_height(ui, &l.1, a.w)).sum(),
+            _ => rows as f32 * row_height(on),
+        };
         ui.out.body = Some((a, all + extra));
         return;
     }
     match on {
         Tab::Stash => ui.empty(a, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
         Tab::Todo => ui.empty(a, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+        Tab::Lyrics => {
+            // Until there is an answer nobody knows whether there are any.
+            let none = st.track.as_ref().is_some_and(|t| t.now() > 6.0);
+            let title = if none {
+                ours("No synced lyrics for this song", "這首歌沒有同步歌詞", "这首歌没有同步歌词")
+            } else {
+                ours("Looking for the lyrics", "正在找歌詞", "正在找歌词")
+            };
+            ui.empty(a, g::TEXT, title, tr("They come from lrclib.net"))
+        }
         Tab::Notes if st.notes_denied => {
             ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
             let b = rect(a.cx() - 80.0, a.bottom() - 40.0, 160.0, 32.0);
@@ -288,6 +307,14 @@ fn song(ui: &mut Ui, r: Rect, tint: Color) {
     a.cut_top(14.0);
     let mut head = a.cut_top(40.0);
     key(ui, head.cut_right(30.0).center(30.0, 30.0), g::SETTINGS, 15.0, tr("Settings"), soft, Act::Open(What::Settings(Page::General)));
+    if sings(st) {
+        let on = tab(st) == Some(Tab::Lyrics);
+        let b = head.cut_right(32.0).center(30.0, 30.0);
+        if on {
+            ui.p.fill(b, 15.0, faint);
+        }
+        key(ui, b, g::TEXT, 15.0, ours("Lyrics", "歌詞", "歌词"), if on { white } else { soft }, Act::Tab(Tab::Lyrics));
+    }
     if t.sources > 1 {
         key(ui, head.cut_right(32.0).center(30.0, 30.0), g::CAST, 15.0, tr("Another player"), soft, Act::Media(smooth_platform::media::Cmd::Other));
     }
@@ -342,9 +369,10 @@ fn song(ui: &mut Ui, r: Rect, tint: Color) {
     keys.cut_right(10.0);
     slim(ui, keys, loud(st), tr("Volume"), Slide::Volume, soft, faint);
 
-    if let Some((n, now, next)) = lyrics(st) {
+    if let Some((n, now, next)) = beside(st) {
         a.cut_top(12.0);
         let r = a.cut_top(52.0);
+        ui.spot(r.inset(-6.0, -2.0), ours("All the lyrics", "看完整歌詞", "看完整歌词"), 10.0, Act::Tab(Tab::Lyrics));
         // A long one takes the place of the next as well.
         let long = line_size(ui.p, now, r.w, 25.0).1;
         for (i, (text, bright)) in [(if now.is_empty() { "♪" } else { now }, 1.0), (next, 0.5)].into_iter().enumerate() {
@@ -407,6 +435,22 @@ pub fn lyrics(st: &State) -> Option<(usize, &str, &str)> {
     let l = st.lyrics.1.as_ref().filter(|_| st.lyrics.0.starts_with(&format!("{}\n{}\n", t.title, t.artist)))?;
     let (now, next) = smooth_core::lyrics::at(l, t.now());
     Some((smooth_core::lyrics::begun(l, t.now()), now, next))
+}
+
+/// The words of the song may be shown.
+fn sings(st: &State) -> bool {
+    st.cfg.home.lyrics && playing(st).is_some()
+}
+/// The two lines below the song, unless all of them are there to read.
+fn beside(st: &State) -> Option<(usize, &str, &str)> {
+    lyrics(st).filter(|_| st.tab != Tab::Lyrics)
+}
+fn words(st: &State) -> &[smooth_core::lyrics::Line] {
+    lyrics(st).and(st.lyrics.1.as_deref()).unwrap_or(&[])
+}
+/// As high as it is when it is sung, so that nothing moves.
+fn word_height(ui: &Ui, text: &str, w: f32) -> f32 {
+    ui.p.height(if text.is_empty() { "♪" } else { text }, 14.0, 600, w - 24.0).ceil() + 16.0
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {
@@ -525,6 +569,7 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Stash => st.stash.items.len(),
         Tab::Todo => st.todos.len(),
         Tab::Notes => st.notes.len(),
+        Tab::Lyrics => words(st).len(),
         Tab::Day | Tab::Clock | Tab::Shut => 0,
     }
 }
@@ -538,6 +583,7 @@ fn row_height(t: Tab) -> f32 {
         Tab::Stash => 46.0,
         Tab::Todo => 36.0,
         Tab::Notes => 62.0,
+        Tab::Lyrics => 34.0,
         Tab::Day | Tab::Clock | Tab::Shut => 1.0,
     }
 }
@@ -566,6 +612,24 @@ pub fn body(ui: &mut Ui) {
             focused(ui, a.cut_top(112.0));
         }
         Tab::Shut => {}
+        Tab::Lyrics => {
+            let t = st.track.as_ref();
+            let now = smooth_core::lyrics::begun(words(st), t.map_or(0.0, |t| t.now())).checked_sub(1);
+            let seek = t.is_some_and(|t| t.can_seek);
+            for (i, (at, text)) in words(st).iter().enumerate() {
+                let h = word_height(ui, text, a.w);
+                let r = a.cut_top(h);
+                let text = if text.is_empty() { "♪" } else { text };
+                if i == now.unwrap_or(0) {
+                    ui.out.centre = Some(r);
+                }
+                if seek {
+                    ui.spot(r.inset(0.0, 1.0), text, 10.0, Act::Seek(*at));
+                }
+                let (weight, color) = if now == Some(i) { (600, c.text) } else { (400, c.dim) };
+                ui.p.text(text, rect(r.x + 12.0, r.y + 8.0, r.w - 24.0, h - 15.0), smooth_compose::TextStyle { size: 14.0, weight, align: Align::Left, color, wrap: true });
+            }
+        }
         Tab::Stash => {
             for i in &st.stash.items {
                 let mut r = a.cut_top(h);

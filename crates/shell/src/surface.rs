@@ -68,6 +68,8 @@ struct Body {
     area: Rect,
     total: f32,
     scroll: f32,
+    /// What was brought into the middle last.
+    centre: Option<Rect>,
     out: Out,
 }
 
@@ -89,7 +91,7 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, centre: None, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -177,6 +179,20 @@ impl Body {
         } else {
             Ok(())
         }
+    }
+    /// Keep in the middle what belongs there. A list that has only just come begins with it.
+    fn middle(&mut self, cx: &Cx, w: &What) -> Result<()> {
+        let before = std::mem::replace(&mut self.centre, self.out.centre);
+        let Some(r) = self.centre.filter(|_| before != self.centre) else { return Ok(()) };
+        let to = (r.cy() - self.area.h / 2.0).clamp(0.0, self.limit());
+        if to == self.scroll {
+            return Ok(());
+        }
+        self.scroll = to;
+        self.paint(cx, w, false)?;
+        let spring = cx.motion.follow().filter(|_| before.is_some()).map(|s| Spring::new(s.omega * 0.6, 1.0));
+        glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
+        self.mark(cx.scale, spring)
     }
     fn limit(&self) -> f32 {
         (self.total - self.area.h).max(0.0)
@@ -351,7 +367,9 @@ impl Page {
                     b.mark(k, None)?;
                     self.body = Some(b);
                 }
-                self.body.as_mut().unwrap().paint(cx, w, true)?;
+                let b = self.body.as_mut().unwrap();
+                b.paint(cx, w, true)?;
+                b.middle(cx, w)?;
             }
             None => {
                 if let Some(b) = self.body.take() {

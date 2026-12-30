@@ -200,6 +200,13 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
+            Act::Seek(to) => {
+                if let Some(t) = self.st.track.as_mut().filter(|t| t.can_seek) {
+                    (t.position, t.at) = (to, Instant::now());
+                    let _ = self.to.media.send(media::Cmd::Seek(to));
+                    self.dirty |= topic::MEDIA;
+                }
+            }
             Act::Tab(t) => {
                 self.set_field(None);
                 // Once more on the open one puts it away.

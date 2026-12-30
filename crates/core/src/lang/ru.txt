@@ -560,3 +560,4 @@ New desktop = Создать рабочий стол
 Close desktop = Закрыть рабочий стол
 Task View = Представление задач
 Dots = Точки
+They come from lrclib.net = Тексты берутся с lrclib.net

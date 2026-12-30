@@ -564,3 +564,4 @@ New desktop = Màn hình nền mới
 Close desktop = Đóng màn hình nền
 Task View = Chế độ xem tác vụ
 Dots = Dấu chấm
+They come from lrclib.net = Lời bài hát lấy từ lrclib.net

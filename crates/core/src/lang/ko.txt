@@ -562,3 +562,4 @@ New desktop = 새 데스크톱
 Close desktop = 데스크톱 닫기
 Task View = 작업 보기
 Dots = 점
+They come from lrclib.net = 가사는 lrclib.net에서 가져옵니다

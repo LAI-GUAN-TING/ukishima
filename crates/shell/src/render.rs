@@ -122,6 +122,30 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 What::Widget(Island::Music)
             }
         }
+        "bar-more" => {
+            st.cfg.bar.order = vec![Island::Desktops, Island::Gpu, Island::Memory, Island::Status, Island::Pill, Island::Music, Island::Apps, Island::ShowDesktop];
+            return Some(vec![]);
+        }
+        "home-todo" => {
+            st.tab = Tab::Todo;
+            What::Home
+        }
+        "home-lyrics" => {
+            st.tab = Tab::Lyrics;
+            let text = [
+                "北邊的天空慢慢亮了起來",
+                "",
+                "Know these voices in your head will be your downfall, but keep your head up and carry on",
+                "我們關掉燈，等光走過海面",
+                "風停在窗邊",
+                "誰也沒有說話",
+                "直到天亮",
+                "直到海也安靜",
+                "我們還在這裡",
+            ];
+            st.lyrics.1 = Some(text.iter().enumerate().map(|(i, t)| (60.0 + i as f64 * 8.0, t.to_string())).collect());
+            What::Home
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;

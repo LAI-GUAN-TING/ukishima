@@ -563,3 +563,4 @@ New desktop = Yeni masaüstü
 Close desktop = Masaüstünü kapat
 Task View = Görev Görünümü
 Dots = Noktalar
+They come from lrclib.net = Sözler lrclib.net sitesinden gelir

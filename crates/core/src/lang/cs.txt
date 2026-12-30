@@ -561,3 +561,4 @@ New desktop = Nová plocha
 Close desktop = Zavřít plochu
 Task View = Zobrazení úloh
 Dots = Tečky
+They come from lrclib.net = Pochází z lrclib.net

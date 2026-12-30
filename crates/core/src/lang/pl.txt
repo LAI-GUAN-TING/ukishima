@@ -560,3 +560,4 @@ New desktop = Nowy pulpit
 Close desktop = Zamknij pulpit
 Task View = Widok zadań
 Dots = Kropki
+They come from lrclib.net = Pochodzą z lrclib.net

@@ -102,6 +102,8 @@ pub enum Tab {
     Notes,
     Day,
     Clock,
+    /// All the words of the song. Its button is where the song is.
+    Lyrics,
     /// Nothing below the row of icons.
     Shut,
 }
@@ -196,6 +198,8 @@ pub enum Act {
     Focus,
     TimerPause,
     TimerStop,
+    /// Go to that second of the song.
+    Seek(f64),
     Tab(Tab),
     /// Copy it and put it where the user was writing.
     Paste(u64),

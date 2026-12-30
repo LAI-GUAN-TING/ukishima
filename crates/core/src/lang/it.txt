@@ -560,3 +560,4 @@ New desktop = Nuovo desktop
 Close desktop = Chiudi desktop
 Task View = Visualizzazione attività
 Dots = Punti
+They come from lrclib.net = Provengono da lrclib.net

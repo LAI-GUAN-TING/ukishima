@@ -563,3 +563,4 @@ New desktop = 新しいデスクトップ
 Close desktop = デスクトップを閉じる
 Task View = タスク ビュー
 Dots = ドット
+They come from lrclib.net = 歌詞は lrclib.net から取得します

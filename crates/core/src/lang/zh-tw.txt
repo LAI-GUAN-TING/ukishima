@@ -563,3 +563,4 @@ New desktop = 新增桌面
 Close desktop = 關閉桌面
 Task View = 工作檢視
 Dots = 圓點
+They come from lrclib.net = 歌詞來自 lrclib.net

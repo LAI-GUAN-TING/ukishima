@@ -561,3 +561,4 @@ New desktop = Új asztal
 Close desktop = Asztal bezárása
 Task View = Feladatnézet
 Dots = Pontok
+They come from lrclib.net = Az lrclib.net oldalról származnak

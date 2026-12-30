@@ -564,3 +564,4 @@ New desktop = Nova área de trabalho
 Close desktop = Fechar área de trabalho
 Task View = Visão de tarefas
 Dots = Pontos
+They come from lrclib.net = As letras vêm de lrclib.net

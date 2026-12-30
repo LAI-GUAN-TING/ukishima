@@ -561,3 +561,4 @@ New desktop = Neuer Desktop
 Close desktop = Desktop schließen
 Task View = Aktive Anwendungen
 Dots = Punkte
+They come from lrclib.net = Sie kommen von lrclib.net
