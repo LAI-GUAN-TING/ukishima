@@ -528,8 +528,11 @@ pub fn start(post: Post<Event>) {
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
-        // Programs running as administrator are allowed to talk to us, and so are the ones below.
-        let _ = ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, None);
+        // Programs running as administrator are allowed to talk to us, and so are the ones below. If it is us who run as
+        // administrator, the one below is Explorer, with what it tells its own taskbar.
+        for m in [WM_COPYDATA].into_iter().chain(WM_USER..WM_USER + 1024) {
+            let _ = ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, None);
+        }
         let bar = lend_tasks(h);
         HOST.with_borrow_mut(|host| {
             if let Some(host) = host {
