@@ -52,6 +52,8 @@ jobs:
           $env:UKISHIMA_SIGNED = $d
           cargo test --release --locked -p smooth-shell signed_by_the_script -- --nocapture
           if ($LASTEXITCODE) { exit 1 }
+          cargo test --release --locked -p smooth-platform words_come_out -- --nocapture
+          if ($LASTEXITCODE) { exit 1 }
           cargo test --release --locked -p smooth-platform over_the_other_server -- --include-ignored --nocapture
           if ($LASTEXITCODE) { exit 1 }
           cargo test --release --locked -p smooth-shell --test handover -- --include-ignored --nocapture

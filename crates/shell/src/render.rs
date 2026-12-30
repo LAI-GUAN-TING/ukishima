@@ -143,7 +143,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let text = [
                 "北邊的天空慢慢亮了起來",
                 "",
-                "The lamps along the harbour wall went out one after another and nobody on the pier said a word",
+                "沿著港口的燈一盞一盞熄滅，碼頭上沒有人說話，只剩下海浪慢慢推著船回家",
                 "我們關掉燈，等光走過海面",
                 "風停在窗邊",
                 "誰也沒有說話",

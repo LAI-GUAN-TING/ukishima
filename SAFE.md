@@ -1,6 +1,6 @@
-# Ukishima（浮島）1.6：安全與改動
+# Ukishima（浮島）2.0：安全與改動
 
-以 [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0（commit f8599a8）修改，2026-12-29。授權同原作：GPL-3.0。與原作者無關，不是官方版本。
+以 [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0（commit f8599a8）修改，2026-12-29 起；2.0 另外併入原作 0.7 的一部分錯誤修正和功能。授權同原作：GPL-3.0。與原作者無關，不是官方版本。
 
 ## 改寫的部分
 
@@ -67,13 +67,19 @@
 
 ## Edge 擴充功能（可選）
 
-- 要自己打開：設定 → 首頁 →「Edge 擴充功能」，再把 `ukishima-edge` 資料夾載入 Edge。沒有載入時照舊開新視窗。
+- 要自己打開：設定 → 首頁 →「Edge 擴充功能」，再到 [Edge 商店](https://microsoftedge.microsoft.com/addons/detail/emhignkaafkefcaelbmkhbdpkoplhdff)按「取得」。沒有裝時照舊開新視窗。1.6 以前從資料夾載入的還能用，但請只留一個。
 - 它只能存取 `music.youtube.com`。Ukishima 傳給它歌單或歌曲的編號，以及要不要隨機、循環；它回報有沒有開始播放，和目前是不是隨機、循環，沒有別的內容；它讀不到密碼，也不連任何其他地方。原始碼在 `crates/platform/src/edge/background.js`。
-- 兩邊用 Edge 官方的 native messaging 溝通：Edge 啟動另一份 `ukishima.exe`，再用只有你的 Windows 帳號能開的具名管道傳給正在執行的這份，兩端都確認對方是同一個程式。只認兩個擴充功能編號：`ukishima-edge` 資料夾的，和準備上架 Edge 商店的（`crates/platform/src/edge/ids.txt`），其他擴充功能連不上。沒有開網路連接埠。
-- 打開時會寫入 `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.ukishima.music`、`%LOCALAPPDATA%\Ukishima\edge-host.json` 和程式旁的 `ukishima-edge`。關掉或移除程式時刪除前兩項；擴充功能要自己在 Edge 移除。
+- 兩邊用 Edge 官方的 native messaging 溝通：Edge 啟動另一份 `ukishima.exe`，再用只有你的 Windows 帳號能開的具名管道傳給正在執行的這份，兩端都確認對方是同一個程式。只認兩個擴充功能編號：Edge 商店的，和舊版 `ukishima-edge` 資料夾的（`crates/platform/src/edge/ids.txt`），其他擴充功能連不上。沒有開網路連接埠。
+- 打開時會寫入 `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.ukishima.music`、`%LOCALAPPDATA%\Ukishima\edge-host.json`。程式旁已經有舊的 `ukishima-edge` 資料夾時會更新它，不會再新建。關掉或移除程式時刪除前兩項；擴充功能要自己在 Edge 移除。
 
 ## 其他
 
+- 專注聲音（Lo-fi、漂流、雨聲、海浪、爐火、棕噪音）是程式當場算出來的，沒有連線，也沒有附音檔（`crates/core/src/ambience.rs`）。
+- 「複製圖片裡的文字」用 Windows 內建的文字辨識，在這台電腦上完成，圖片不會送出（`crates/platform/src/ocr.rs`）。
+- 顯示卡用量、溫度和記憶體讀自 Windows 的效能計數器和顯示卡驅動程式，不需要系統管理員權限，不寫入。這一塊預設關。
+- 虛擬桌面的名稱和數目讀自 Windows 自己的登錄檔，切換和新增用的是 Windows 的快捷鍵。這一塊預設關。
+- 行程提醒只看已經抓下來的 Google 日曆和你自己加的行程，不多連線。
+- 取代工作列又隨 Windows 啟動時，登出或關機後 Windows 的工作列維持隱藏，免得下次登入閃一下。`restore.bat`、`uninstall.bat` 和關閉程式都會還原。
 - 電源與藍牙提示只讀 Windows 已有的電量和已連線裝置名稱，不掃描、不連線其他裝置。可在設定的「通知」關閉。
 - 專注紀錄只有每天的秒數和次數，存在本機的 `focus.json`，保留 400 天。
 - 指著縮圖時預覽整個視窗（設定可關），用的是 Windows 工作列自己的功能（dwmapi 第 113 號），微軟沒有公開說明；若 Windows 更新後消失，只是沒有預覽，不影響其他功能。
