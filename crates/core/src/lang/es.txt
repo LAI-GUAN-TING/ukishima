@@ -554,3 +554,5 @@ This card does not tell its temperature = Esta tarjeta no indica su temperatura
 Graphics card = Tarjeta gráfica
 Uses it the most = La usan más
 No graphics card found = No se encontró ninguna tarjeta gráfica
+Batteries of devices = Baterías de dispositivos
+A small ring for each one that is connected over Bluetooth = Un pequeño anillo por cada uno conectado por Bluetooth

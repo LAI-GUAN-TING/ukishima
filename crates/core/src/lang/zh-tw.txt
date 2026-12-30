@@ -554,3 +554,5 @@ This card does not tell its temperature = 這張顯示卡不提供溫度
 Graphics card = 顯示卡
 Uses it the most = 顯示卡用量最高
 No graphics card found = 找不到顯示卡
+Batteries of devices = 裝置電池
+A small ring for each one that is connected over Bluetooth = 每個透過藍牙連線的裝置顯示一個小圓環

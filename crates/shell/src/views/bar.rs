@@ -3,6 +3,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
+use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, GpuShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
@@ -277,6 +278,25 @@ pub fn volume_glyph(st: &State) -> char {
         _ => g::VOLUME[3],
     }
 }
+pub fn device_glyph(k: DeviceKind) -> char {
+    match k {
+        DeviceKind::Other => g::BLUETOOTH,
+        DeviceKind::Headphones => g::HEADPHONES,
+        DeviceKind::Speaker => g::SPEAKER,
+        DeviceKind::Keyboard => g::KEYBOARD,
+        DeviceKind::Mouse => g::MOUSE,
+        DeviceKind::Gamepad => g::GAMEPAD,
+        DeviceKind::Phone => g::PHONE,
+    }
+}
+/// The battery of a device is nobody's business until it runs out.
+pub fn device_color(percent: u8, c: &Palette) -> Color {
+    match percent {
+        0..=10 => c.bad,
+        11..=20 => c.warn,
+        _ => c.dim,
+    }
+}
 pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     let i = (b.percent as usize + 5) / 10;
     if b.plugged {
@@ -387,6 +407,20 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                });
+            }
+            let rings = if st.cfg.bar.rings { rings(&st.net.devices) } else { vec![] };
+            if !rings.is_empty() {
+                let words: Vec<_> = rings.iter().map(|(d, v)| format!("{} {}", d.name, smooth_core::i18n::percent(*v))).collect();
+                chunk(f, "Bluetooth", words.join(", "), Act::Toggle(What::Quick(Quick::Bluetooth)), &mut |f| {
+                    for (n, (d, v)) in rings.iter().enumerate() {
+                        f.gap(if n > 0 { 7.0 } else { 0.0 });
+                        f.add(20.0, |ui, r| {
+                            let col = device_color(*v, &c);
+                            ui.p.ring(r.cx(), r.cy(), 9.0, 2.0, *v as f32 / 100.0, col, c.track);
+                            ui.p.icon(device_glyph(d.kind), r, 9.0, col);
+                        });
+                    }
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
@@ -670,7 +704,7 @@ fn event(f: &mut Flow, st: &State, e: &Happening, t: f32) {
             let n = d.name.to_lowercase();
             let ears = ["head", "bud", "ear", "pods", "wh-", "wf-", "耳"].iter().any(|k| n.contains(k));
             let sub = if d.connected { ours("Connected", "已連線", "已连接") } else { ours("Disconnected", "已中斷連線", "已断开连接") };
-            (d.battery.filter(|_| d.connected), if ears { g::HEADPHONES } else { g::BLUETOOTH }, if d.connected { c.accent } else { c.dim }, d.name.clone(), sub.to_string())
+            (d.battery.filter(|_| d.connected), if ears { g::HEADPHONES } else { device_glyph(d.kind) }, if d.connected { c.accent } else { c.dim }, d.name.clone(), sub.to_string())
         }
     };
     // Runs up quickly and arrives slowly.

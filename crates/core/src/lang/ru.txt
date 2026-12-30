@@ -551,3 +551,5 @@ This card does not tell its temperature = Эта видеокарта не со�
 Graphics card = Видеокарта
 Uses it the most = Больше всего нагружают
 No graphics card found = Видеокарта не найдена
+Batteries of devices = Батареи устройств
+A small ring for each one that is connected over Bluetooth = Маленькое кольцо для каждого подключённого по Bluetooth

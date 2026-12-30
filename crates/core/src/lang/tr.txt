@@ -554,3 +554,5 @@ This card does not tell its temperature = Bu kart sıcaklığını bildirmiyor
 Graphics card = Ekran kartı
 Uses it the most = GPU’yu en çok kullananlar
 No graphics card found = Ekran kartı bulunamadı
+Batteries of devices = Cihaz pilleri
+A small ring for each one that is connected over Bluetooth = Bluetooth ile bağlı her cihaz için küçük bir halka

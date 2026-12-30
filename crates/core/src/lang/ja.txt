@@ -554,3 +554,5 @@ This card does not tell its temperature = このカードは温度を通知し�
 Graphics card = グラフィックカード
 Uses it the most = GPU使用率が高いアプリ
 No graphics card found = グラフィックカードが見つかりません
+Batteries of devices = デバイスのバッテリー
+A small ring for each one that is connected over Bluetooth = Bluetooth で接続中のデバイスごとに小さなリングを表示

@@ -555,3 +555,5 @@ This card does not tell its temperature = Card này không cho biết nhiệt đ
 Graphics card = Card đồ họa
 Uses it the most = Dùng GPU nhiều nhất
 No graphics card found = Không tìm thấy card đồ họa
+Batteries of devices = Pin của thiết bị
+A small ring for each one that is connected over Bluetooth = Một vòng nhỏ cho mỗi thiết bị kết nối qua Bluetooth

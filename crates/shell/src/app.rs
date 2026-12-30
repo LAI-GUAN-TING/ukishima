@@ -80,6 +80,8 @@ pub enum Tick {
     Trim,
     /// Where has the window of YouTube Music got to?
     Song,
+    /// How full are the batteries of what is connected by Bluetooth?
+    Batteries,
     /// A song was picked in its window, which can go down now.
     Tidy,
     /// The music was stopped a while ago.
@@ -896,6 +898,14 @@ impl App {
                 };
                 let _ = self.to.net.send(cmd);
                 self.after(Tick::Rescan, 10_000);
+            }
+            Tick::Batteries => {
+                if self.st.cfg.bar.rings {
+                    if self.visible && !self.game {
+                        let _ = self.to.net.send(net::Cmd::Devices);
+                    }
+                    self.after(Tick::Batteries, if self.st.net.devices.iter().any(|d| d.connected && d.battery.is_none()) { 60_000 } else { 300_000 });
+                }
             }
             Tick::Weather => {
                 if let Some(t) = &self.st.cfg.weather.town {
@@ -2578,6 +2588,8 @@ impl App {
         }
     }
     fn devices(&mut self, v: Vec<smooth_platform::net::Bluetooth>) {
+        // A headset only tells its battery some time after it has connected.
+        self.later(Tick::Batteries, 4000);
         let was = self.joined.replace(v.clone());
         // What was there at the beginning is no news.
         let Some(was) = was else { return };
@@ -3248,6 +3260,9 @@ impl App {
         }
         if was.home.only_music != now.home.only_music {
             let _ = self.to.media.send(os::media::Cmd::Sessions);
+        }
+        if now.bar.rings && !was.bar.rings {
+            self.later(Tick::Batteries, 0);
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

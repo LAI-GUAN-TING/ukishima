@@ -190,6 +190,8 @@ pub struct Bar {
     pub peek: bool,
     pub disk: DiskShows,
     pub gpu: GpuShows,
+    /// Small rings for the batteries of what is connected by Bluetooth.
+    pub rings: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -368,6 +370,7 @@ impl Default for Bar {
             peek: true,
             disk: DiskShows::Free,
             gpu: GpuShows::Load,
+            rings: true,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),

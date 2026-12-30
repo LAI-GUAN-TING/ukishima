@@ -552,3 +552,5 @@ This card does not tell its temperature = Tato karta svou teplotu nesděluje
 Graphics card = Grafická karta
 Uses it the most = Nejvíc zatěžují grafiku
 No graphics card found = Nebyla nalezena žádná grafická karta
+Batteries of devices = Baterie zařízení
+A small ring for each one that is connected over Bluetooth = Malý kroužek pro každé zařízení připojené přes Bluetooth
