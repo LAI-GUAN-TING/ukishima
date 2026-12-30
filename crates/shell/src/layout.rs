@@ -1,5 +1,5 @@
 //! Where the islands of one screen go.
-use crate::state::State;
+use crate::state::{State, What};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
@@ -76,6 +76,16 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     placed.into_iter().map(place).collect()
 }
 
+/// What a panel belongs to: opening one closes the one before, which can move its island.
+pub fn anchored(what: &What, from: Rect, places: &[(Island, Rect)]) -> Rect {
+    let island = match what {
+        What::Weather => Island::Status,
+        // The rest of the apps opens at its button, not at the island.
+        What::Widget(i) if *i != Island::Apps => *i,
+        _ => return from,
+    };
+    places.iter().find(|p| p.0 == island).map_or(from, |p| p.1)
+}
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
@@ -260,6 +270,23 @@ mod tests {
             assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.bottom() <= ctx.h);
         }
     }
+    #[test]
+    fn panels_follow_their_island() {
+        let sh = shared();
+        let (mut ctx, st) = screen(1920.0, 1080.0);
+        let open = islands(&st, &sh, &mut ctx, Some((Island::Pill, (640.0, 615.0))));
+        let rest = islands(&st, &sh, &mut ctx, None);
+        let at = |places: &[(Island, Rect)], i| places.iter().find(|p| p.0 == i).unwrap().1;
+        for (what, i) in [(What::Weather, Island::Status), (What::Widget(Island::Cpu), Island::Cpu)] {
+            let (old, new) = (at(&open, i), at(&rest, i));
+            assert_ne!(old, new, "an open panel moves its neighbours");
+            assert_eq!(anchored(&what, old, &rest), new);
+            assert_eq!(anchored(&what, old, &[]), old);
+        }
+        let button = rect(902.0, 1033.0, 36.0, 32.0);
+        assert_eq!(anchored(&What::Widget(Island::Apps), button, &rest), button);
+    }
+
     #[test]
     fn menu_follows_an_island_when_a_panel_closes() {
         let sh = shared();

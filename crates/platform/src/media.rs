@@ -186,15 +186,20 @@ fn plays(s: &Session) -> bool {
 
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     let s = r.OpenReadAsync().ok()?.join().ok()?;
-    let n = s.Size().ok()?;
-    if n == 0 || n > 20_000_000 {
-        return None;
-    }
     let rd = DataReader::CreateDataReader(&s.GetInputStreamAt(0).ok()?).ok()?;
-    rd.LoadAsync(n as u32).ok()?.join().ok()?;
-    let mut b = vec![0u8; n as usize];
-    rd.ReadBytes(&mut b).ok()?;
-    image::decode(&b, 400).ok()
+    // Some players do not know the size beforehand, or hand it over in pieces.
+    let mut b = vec![];
+    loop {
+        let (at, n) = (b.len(), rd.LoadAsync(1 << 16).ok()?.join().ok()? as usize);
+        if n == 0 {
+            return image::decode(&b, 400).ok();
+        }
+        if at + n > 20_000_000 {
+            return None;
+        }
+        b.resize(at + n, 0);
+        rd.ReadBytes(&mut b[at..]).ok()?;
+    }
 }
 
 struct Watch {
