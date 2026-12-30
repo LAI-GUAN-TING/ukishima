@@ -761,6 +761,11 @@ impl Overlay {
         }
         longest + motion.popover()
     }
+    /// Where an island goes once no panel is open on the bar.
+    pub fn resting_island(&self, st: &State, i: Island) -> Option<Rect> {
+        let mut ctx = self.ctx;
+        layout::islands(st, &self.gfx.shared, &mut ctx, None).into_iter().find(|(k, _)| *k == i).map(|(_, r)| r)
+    }
 
     /// Step aside, or come back. `from`: where along the bar the pointer is, if it is on this screen.
     pub fn step_aside(&mut self, st: &State, motion: Motion, side: Side, from: Option<f32>) {
