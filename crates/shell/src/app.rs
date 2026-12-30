@@ -80,6 +80,8 @@ pub enum Tick {
     Trim,
     /// Where has the window of YouTube Music got to?
     Song,
+    /// The window of YouTube Music has arrived in the pill.
+    Caught,
     /// How full are the batteries of what is connected by Bluetooth?
     Batteries,
     /// A song was picked in its window, which can go down now.
@@ -295,6 +297,8 @@ pub struct App {
     /// It was brought up to look for a song, and since when.
     pub looking: Option<(isize, Instant)>,
     /// The music was stopped, but its window stays for a while, out of sight, so that the next playlist begins at once.
+    /// How far the pill is with that.
+    caught: u8,
     /// The sound to work by began with a focus session and ends with it.
     focus_plays: bool,
     rest: Option<Rest>,
@@ -464,6 +468,7 @@ impl App {
             looking: None,
             rest: None,
             focus_plays: false,
+            caught: 0,
             closing: vec![],
             sang: (None, None),
             skipped: None,
@@ -855,6 +860,8 @@ impl App {
                 if let Some((h, _)) = self.looking.take().filter(|l| wins::exists(l.0) && !wins::is_down(l.0)) {
                     self.aim();
                     wins::minimize(h);
+                    self.caught = 0;
+                    self.later(Tick::Caught, 170);
                 }
             }
             Tick::Sleep => {
@@ -940,6 +947,16 @@ impl App {
                 };
                 let _ = self.to.net.send(cmd);
                 self.after(Tick::Rescan, 10_000);
+            }
+            Tick::Caught => {
+                self.caught += 1;
+                let down = self.caught == 1;
+                for s in self.screens.iter().filter(|s| s.side == Side::Here) {
+                    s.catches(&self.st, down, self.motion);
+                }
+                if down {
+                    self.after(Tick::Caught, 110);
+                }
             }
             Tick::Batteries => {
                 if self.st.cfg.bar.rings {

@@ -870,6 +870,12 @@ impl Overlay {
         let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
         let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
     }
+    /// The pill gives way to what has just flown into it, and swings back.
+    pub fn catches(&self, st: &State, down: bool, motion: Motion) {
+        let Some(s) = self.surface(Slot::Bar(Island::Pill)).filter(|s| matches!(s.what, What::Island(_))) else { return };
+        let dy = if st.cfg.bar.edge == Edge::Bottom { 7.0 } else { -7.0 } * self.scale;
+        let _ = s.glass.lift(if down && !motion.reduced { dy.round() } else { 0.0 }, motion.panel().or(motion.follow()));
+    }
     /// Would something of this size show here, with the pointer there on the desktop?
     pub fn touches(&self, (w, h): (f32, f32), at: (i32, i32)) -> bool {
         // As it leans, it takes a little more.
