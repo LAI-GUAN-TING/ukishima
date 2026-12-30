@@ -90,6 +90,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-song" => {
+            st.code = None;
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "home-day" | "home-timer" | "home-shut" | "home-idle" | "home-plain" | "home-pale" => {
             st.tab = match name {
@@ -114,7 +118,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "home-long" | "songs-long" => {
             if let Some(l) = &mut st.lyrics.1 {
-                l[0].1 = "Know these voices in your head will be your downfall, but keep your head up and carry on".into();
+                l[0].1 = "The lamps along the harbour wall went out one after another and nobody on the pier said a word".into();
             }
             if name == "home-long" {
                 What::Home
@@ -139,7 +143,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let text = [
                 "北邊的天空慢慢亮了起來",
                 "",
-                "Know these voices in your head will be your downfall, but keep your head up and carry on",
+                "The lamps along the harbour wall went out one after another and nobody on the pier said a word",
                 "我們關掉燈，等光走過海面",
                 "風停在窗邊",
                 "誰也沒有說話",
