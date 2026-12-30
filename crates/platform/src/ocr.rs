@@ -29,3 +29,22 @@ pub fn read(path: &str) -> Result<Vec<String>> {
     let found = engine()?.RecognizeAsync(&picture)?.join()?;
     Ok(found.Lines()?.into_iter().filter_map(|l| l.Text().ok()).map(|t| t.to_string()).collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// From a sealed picture, the way copied ones lie on the disk. A Windows without a language to read says so.
+    #[test]
+    fn words_come_out_of_a_sealed_picture() {
+        if !ready() {
+            return println!("no language to read here");
+        }
+        let file = std::env::temp_dir().join(format!("ukishima-words-{}.png", std::process::id()));
+        std::fs::write(&file, crate::vault::seal(include_bytes!("words.png").to_vec())).unwrap();
+        let found = read(&file.to_string_lossy());
+        let _ = std::fs::remove_file(file);
+        let found = found.unwrap();
+        println!("read: {found:?}");
+        assert!(found.join(" ").to_lowercase().contains("floating"), "{found:?}");
+    }
+}
