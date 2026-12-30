@@ -5,8 +5,10 @@
 pub mod apps;
 pub mod audio;
 pub mod clipboard;
+mod counters;
 pub mod edge;
 pub mod files;
+mod gpu;
 pub mod image;
 pub mod keys;
 pub mod media;

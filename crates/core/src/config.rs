@@ -42,6 +42,10 @@ choice!(
     Seat { Bar, Panel, Hidden }
 );
 choice!(
+    /// What the island of the graphics card tells.
+    GpuShows { Load, Memory, Temperature }
+);
+choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
@@ -72,6 +76,7 @@ pub enum Island {
     Apps,
     Memory,
     Cpu,
+    Gpu,
     Disk,
     Network,
     Ai,
@@ -90,6 +95,7 @@ impl Island {
         Island::Apps,
         Island::Memory,
         Island::Cpu,
+        Island::Gpu,
         Island::Disk,
         Island::Network,
         Island::Ai,
@@ -183,6 +189,7 @@ pub struct Bar {
     /// Pointing at the picture of a window shows the window itself.
     pub peek: bool,
     pub disk: DiskShows,
+    pub gpu: GpuShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -360,6 +367,7 @@ impl Default for Bar {
             labels: true,
             peek: true,
             disk: DiskShows::Free,
+            gpu: GpuShows::Load,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),

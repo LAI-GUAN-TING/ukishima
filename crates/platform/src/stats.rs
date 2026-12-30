@@ -1,4 +1,6 @@
-//! Processor, memory, disks, network traffic. Read only while something shows them.
+//! Processor, memory, disks, network traffic, graphics cards. Read only while something shows them.
+use crate::gpu::Cards;
+pub use crate::gpu::Gpu;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -31,12 +33,31 @@ pub struct Stats {
     /// Bytes per second.
     pub down: f64,
     pub up: f64,
+    /// The one that stands for all comes first.
+    pub gpus: Vec<Gpu>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Process {
     pub exe: String,
     pub cpu: f32,
     pub memory: u64,
+    pub gpu: f32,
+}
+/// What programs can take a lot of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    Memory,
+    Cpu,
+    Gpu,
+}
+/// What is wanted besides the load of the processor, the memory and the traffic.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ask {
+    pub disks: bool,
+    pub disk_activity: bool,
+    pub gpu: bool,
+    pub celsius: bool,
+    pub top: Option<By>,
 }
 
 #[derive(Default)]
@@ -49,6 +70,7 @@ pub struct Sampler {
     per_process: HashMap<u32, (u64, u64)>,
     process_total: u64,
     top_at: Option<Instant>,
+    cards: Cards,
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -64,7 +86,7 @@ fn cpu_times() -> (u64, u64) {
 }
 
 impl Sampler {
-    pub fn sample(&mut self, disks: bool, disk_activity: bool) -> Stats {
+    pub fn sample(&mut self, ask: Ask) -> Stats {
         let (idle, total) = cpu_times();
         let (di, dt) = (idle.saturating_sub(self.cpu.0), total.saturating_sub(self.cpu.1));
         let first = self.cpu.1 == 0;
@@ -81,13 +103,24 @@ impl Sampler {
             (down, up) = (rx.saturating_sub(r0) as f64 / s, tx.saturating_sub(t0) as f64 / s);
         }
         self.net = Some((rx, tx, now));
-        let mut list = if disks { self::disks() } else { vec![] };
-        if disk_activity && !list.is_empty() {
+        let mut list = if ask.disks { disks() } else { vec![] };
+        if ask.disk_activity && !list.is_empty() {
             self.activity(&mut list);
         } else {
             self.drives.clear();
         }
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up }
+        let gpus = if ask.gpu {
+            self.cards.sample(ask.celsius)
+        } else {
+            self.cards.rest();
+            vec![]
+        };
+        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, gpus }
+    }
+    /// Nobody looks any more: let go of what is held open.
+    pub fn rest(&mut self) {
+        self.cards.rest();
+        self.clear_top();
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.
@@ -110,13 +143,13 @@ impl Sampler {
     }
 
     /// The hungriest programs, processes of one program added together.
-    pub fn top(&mut self, n: usize, by_memory: bool) -> Vec<Process> {
+    pub fn top(&mut self, n: usize, by: By) -> Vec<Process> {
         let now = Instant::now();
         // When the widget was closed (e.g. with no stats island on the bar), old deltas are stale.
         if self.top_at.is_some_and(|t| now.saturating_duration_since(t) > Duration::from_secs(5)) {
             self.clear_top();
         }
-        let mut by_exe: HashMap<String, (f32, u64)> = HashMap::new();
+        let mut by_exe: HashMap<String, (f32, u64, Vec<u32>)> = HashMap::new();
         let mut seen = HashMap::with_capacity(self.per_process.len());
         let (_, total) = cpu_times();
         let dt = total.saturating_sub(self.process_total).max(1);
@@ -139,9 +172,10 @@ impl Sampler {
                     let cpu = process_cpu(self.per_process.get(&pid).copied(), created, used, dt);
                     seen.insert(pid, (created, used));
                     if !exe.is_empty() {
-                        let entry = by_exe.entry(exe).or_insert((0.0, 0));
+                        let entry = by_exe.entry(exe).or_default();
                         entry.0 += cpu;
                         entry.1 += c.PrivateUsage as u64;
+                        entry.2.push(pid);
                     }
                 }
                 more = Process32NextW(s, &mut e).is_ok();
@@ -151,11 +185,15 @@ impl Sampler {
         self.per_process = seen;
         self.process_total = total;
         self.top_at = Some(now);
-        let mut out: Vec<Process> = by_exe.into_iter().map(|(exe, (cpu, memory))| Process { exe, cpu, memory }).collect();
-        if by_memory {
-            out.sort_by_key(|p| std::cmp::Reverse(p.memory));
-        } else {
-            out.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory)));
+        let gpu = |pids: &[u32]| self.cards.program(pids);
+        let mut out: Vec<Process> = by_exe.into_iter().map(|(exe, (cpu, memory, pids))| Process { exe, cpu, memory, gpu: gpu(&pids) }).collect();
+        match by {
+            By::Memory => out.sort_by_key(|p| std::cmp::Reverse(p.memory)),
+            By::Cpu => out.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory))),
+            By::Gpu => {
+                out.retain(|p| p.gpu > 0.0);
+                out.sort_by(|a, b| b.gpu.total_cmp(&a.gpu));
+            }
         }
         out.truncate(n);
         out
@@ -261,7 +299,7 @@ mod tests {
     fn sample_skips_disks_and_clears_drive_history_when_unused() {
         let mut s = Sampler::default();
         s.drives.insert(0, (10, 20));
-        let out = s.sample(false, false);
+        let out = s.sample(Ask::default());
         assert!(out.disks.is_empty());
         assert!(s.drives.is_empty());
     }
