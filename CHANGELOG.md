@@ -9,13 +9,15 @@ New
 - The whole lyrics in the home panel. A click on a line jumps there.
 - Copy the text in a picture: on the card after a screenshot and in the clipboard list. Windows reads it on this computer.
 - A reminder before something in the calendar begins, ten minutes ahead unless you choose otherwise.
-- The graphics card and the virtual desktops have a place on the bar. They make room first when it gets tight, and can be turned off
-  under Settings → Bar. Connected Bluetooth devices show their battery.
+- The virtual desktops have a place on the bar, and the load of the graphics card can be added under Settings → Bar. Connected Bluetooth devices show their battery.
 - The Edge extension comes from the store of Edge now. Whoever loaded it from the folder can go on, but should keep only one of the two.
 
 Better
 
-- Opening `ukishima.exe` is all it takes to start. It says hello on a card that flies into the pill, and no black window is needed.
+- Opening `ukishima.exe` is all it takes to start, so there is no `start.bat` any more. It says hello on a card that flies into the pill;
+  after an update the card and the pill say so, and a click shows what is new.
+- The first setup helps with signing in to YouTube Music and with installing it as an app.
+- A new bar begins without the processor and the memory. Whoever has them on the bar keeps them.
 - Windows shrink into their icon on the bar, and the window of YouTube Music flies into the pill, which gives way a little.
 - Looking for a song in the window of YouTube Music keeps the bar in sight, also next to maximised windows, until the song is picked and the
   window has flown into the pill.

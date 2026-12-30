@@ -12,21 +12,35 @@ pub const SIZE: (f32, f32) = (520.0, 440.0);
 /// The card that says hello when the program is started by hand.
 pub const HELLO: (f32, f32) = (300.0, 104.0);
 
-pub fn hello(p: &Painter, c: &Palette) {
+/// The page about music, moved into the corner while the browser is open.
+pub const ASIDE: u8 = 5;
+/// What Enter does there.
+pub fn next(step: u8) -> Act {
+    match step {
+        0..=3 => Act::Open(What::Welcome(step + 1)),
+        ASIDE => Act::Open(What::Welcome(4)),
+        _ => Act::Close,
+    }
+}
+
+pub fn hello(p: &Painter, c: &Palette, updated: bool) {
     let a = p.area();
     p.fill(a, 26.0, c.solid);
     p.stroke(a, 26.0, 1.0, c.rim);
     drops(p, c, rect(28.0, a.cy() - 24.0, 48.0, 48.0));
     let x = 98.0;
     p.text(smooth_core::APP, rect(x, 23.0, a.w - x - 20.0, 34.0), Ui::style(25.0, 600, c.text, Align::Left));
-    p.text(ours("Welcome", "歡迎使用浮島", "欢迎使用浮岛"), rect(x, 57.0, a.w - x - 20.0, 22.0), Ui::style(14.0, 400, c.dim, Align::Left));
+    let own = smooth_core::release::Version::own().to_string();
+    let line = if updated { ours("Updated to {}", "已更新到 {}", "已更新到 {}").replace("{}", &own) } else { ours("Welcome", "歡迎使用浮島", "欢迎使用浮岛").into() };
+    p.text(&line, rect(x, 57.0, a.w - x - 20.0, 22.0), Ui::style(14.0, 400, c.dim, Align::Left));
 }
 
 pub fn draw(ui: &mut Ui, step: u8) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(34.0, 30.0);
     let mut foot = a.cut_bottom(40.0);
-    for i in 1..4u8 {
+    let step = if step == ASIDE { 3 } else { step };
+    for i in 1..5u8 {
         let on = i == step;
         if step > 0 {
             ui.p.fill(rect(foot.x + (i - 1) as f32 * 14.0 + if i > step { 14.0 } else { 0.0 }, foot.cy() - 3.5, if on { 21.0 } else { 7.0 }, 7.0), 3.5, if on { c.accent } else { c.track });
@@ -118,6 +132,11 @@ pub fn draw(ui: &mut Ui, step: u8) {
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(1)));
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(3)));
         }
+        3 => {
+            head(ui, &mut a, ours("Music", "音樂", "音乐"), ours("Do this once, and playlists play in the background.", "設定一次，之後選歌單就會在背景播。", "设置一次，之后选歌单就会在后台播放。"));
+            music(ui, a);
+            ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(4)));
+        }
         _ => {
             head(
                 ui,
@@ -129,6 +148,38 @@ pub fn draw(ui: &mut Ui, step: u8) {
             ui.button(next, None, ours("Done", "完成", "完成"), Kind::Primary, Act::Close);
         }
     }
+}
+/// Signing in, and the app that keeps the music apart from everything else in the browser.
+fn music(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let installed = st.cfg.home.app || st.apps.iter().any(|a| a.name == "YouTube Music");
+    let r = a.cut_top(66.0).inset(0.0, 4.0);
+    ui.card(r);
+    let label = ours("Open in Edge", "用 Edge 打開", "用 Edge 打开");
+    let w = ui.p.measure(label, 13.0, 600) + 28.0;
+    ui.button(rect(r.right() - w - 12.0, r.cy() - 16.0, w, 32.0), None, label, Kind::Normal, Act::SignIn);
+    let q = rect(r.x + 16.0, r.y + 10.0, r.w - w - 44.0, 20.0);
+    ui.text(ours("1. Sign in to YouTube Music", "1. 登入 YouTube Music", "1. 登录 YouTube Music"), q, 13.5, 600, c.text);
+    ui.text(ours("In your browser. Ukishima never sees it", "在你的瀏覽器裡登入，Ukishima 看不到", "在你的浏览器里登录，Ukishima 看不到"), q.offset(0.0, 20.0), 12.0, 400, c.dim);
+    let r = a.cut_top(128.0).inset(0.0, 4.0);
+    ui.card(r);
+    let mut q = r.inset(16.0, 10.0);
+    ui.text(ours("2. Install it as an app", "2. 裝成應用程式（建議）", "2. 安装成应用（建议）"), q.cut_top(20.0), 13.5, 600, c.text);
+    if installed {
+        ui.text(ours("✓ Installed", "✓ 已安裝", "✓ 已安装"), q.cut_top(20.0), 12.5, 400, c.good);
+        return;
+    }
+    ui.text(ours("Keeps the music apart from the videos you watch", "音樂會和你看的其他影片分開", "音乐会和你看的其他视频分开"), q.cut_top(22.0), 12.0, 400, c.dim);
+    ui.para(
+        ours(
+            "In that window of Edge, at the top right: ⋯ → More tools → Apps → Install this site as an app",
+            "在 Edge 右上角按 ⋯ → 更多工具 → 應用程式 → 將此網站安裝為應用程式",
+            "在 Edge 右上角按 ⋯ → 更多工具 → 应用 → 将此站点作为应用安装",
+        ),
+        q,
+        13.0,
+        c.text,
+    );
 }
 /// Weather, calendar, limits: each with the one thing it needs.
 fn extras(ui: &mut Ui, mut a: Rect) {

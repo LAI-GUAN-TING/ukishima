@@ -268,6 +268,8 @@ pub enum Act {
     Claude(Claude),
     /// Everything the welcome recommends.
     Recommend,
+    /// Open YouTube Music in Edge, with the steps next to it.
+    SignIn,
     /// Fetch the new version and put it in place.
     Update,
     ColorPicker,
@@ -477,6 +479,8 @@ pub struct State {
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
+    /// This is the first start of a newer version than the one before.
+    pub updated: bool,
     pub github: Vec<(Date, u8, u32)>,
     /// The song that was asked for, and its lines once they are there; none when nobody knows them.
     pub lyrics: (String, Option<Vec<smooth_core::lyrics::Line>>),
@@ -592,6 +596,7 @@ impl State {
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),
+            updated: false,
             github: vec![],
             lyrics: Default::default(),
             update: Update::default(),

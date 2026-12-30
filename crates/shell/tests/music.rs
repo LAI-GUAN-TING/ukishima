@@ -79,10 +79,13 @@ fn a_new_version_steps_in_and_says_hello() {
         c.args(args).env("SMOOTH_HOME", d.join("data")).env("SMOOTH_TEST", "1").env("UKISHIMA_GREET", "1");
         c
     };
+    std::fs::write(d.join("data").join("config.toml"), "[general]\nwelcomed = true\nlanguage = \"zh-tw\"\n").unwrap();
     // The first one is running.
     let mut first = command(&exe, &["--start"]).spawn().unwrap();
     std::thread::sleep(Duration::from_secs(6));
     assert!(first.try_wait().unwrap().is_none(), "the first one did not stay");
+    // As if that had been the version before.
+    std::fs::write(d.join("data").join("update.json"), "{\"ran\":\"1.6\",\"told\":\"\",\"failed\":\"\"}").unwrap();
     let middle = unsafe { (GetSystemMetrics(SM_CXSCREEN) / 2, GetSystemMetrics(SM_CYSCREEN)) };
     let take = || wins::snap((middle.0 - 260, 0, 520, middle.1)).unwrap();
     assert!(command(&new, &[]).status().unwrap().success());
@@ -103,7 +106,7 @@ fn a_new_version_steps_in_and_says_hello() {
     println!("{files:?} {seen:?}");
     if let Some(dir) = std::env::var_os("UKISHIMA_FRAMES").map(|d| std::path::PathBuf::from(d).join("hello")) {
         std::fs::create_dir_all(&dir).unwrap();
-        for ((t, p), _) in frames.iter().zip(&seen).filter(|(_, s)| s.1 > 400).step_by(2).take(30) {
+        for (t, p) in frames.iter().step_by(4) {
             smooth_platform::image::save_png(&dir.join(format!("{t:05}.png")), p).unwrap();
         }
     }

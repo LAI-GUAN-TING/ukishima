@@ -43,7 +43,7 @@
 
 ## 檔案
 
-打開 `ukishima.exe` 就會啟動。`start.bat` 會先關掉正在跑的再啟動；旁邊有 `ukishima-new.exe` 時會換上它，直接打開 `ukishima-new.exe` 也一樣，`restore.bat` 關閉並還原 Windows 工作列。改了什麼可以和原作 0.6.0 的 commit 比較：`git diff f8599a8`。
+打開 `ukishima.exe` 就會啟動；打開放在旁邊的 `ukishima-new.exe`，它會關掉舊的並取代它。`restore.bat` 關閉並還原 Windows 工作列。改了什麼可以和原作 0.6.0 的 commit 比較：`git diff f8599a8`。
 
 自己編譯：Rust 加 Visual Studio 的 C++ 工具，`cargo build --release`。附上的 `ukishima.exe` 是在 Linux 上用 `x86_64-pc-windows-gnu` 和 LLVM 的 lld 編譯的；不要用 GNU ld 2.41.90，它會寫錯重新定位，在 Windows 上一啟動就當掉。
 

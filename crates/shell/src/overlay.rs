@@ -454,6 +454,7 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Welcome(views::welcome::ASIDE) => layout::corner(cx.ctx, s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -933,7 +934,7 @@ impl Overlay {
         let (w, h) = (views::welcome::HELLO.0 * k, views::welcome::HELLO.1 * k);
         let from = rect(((self.m.w as f32 - w) / 2.0).round(), ((self.m.h as f32 - h) * 0.45).round(), w, h);
         let small = (pill.h * 0.7 / h).min(pill.w * 0.8 / w);
-        let v = smooth_compose::play::greet(&self.gfx, k, from, pill.center(w * small, h * small), motion.flight().is_zero(), time, |p| views::welcome::hello(p, &st.pal)).ok()?;
+        let v = smooth_compose::play::greet(&self.gfx, k, from, pill.center(w * small, h * small), motion.flight().is_zero(), time, |p| views::welcome::hello(p, &st.pal, st.updated)).ok()?;
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.hello = Some(v);
         self.raise();

@@ -1007,6 +1007,9 @@ impl App {
                     // The bar may have stayed for it.
                     self.after(Tick::Look, 500);
                 }
+                if std::mem::take(&mut self.st.updated) && self.st.toast.is_none() {
+                    self.say_update(&tr("Ukishima is now {}").replace("{}", &Version::own().to_string()), tr("Click to see what is new"));
+                }
                 if !self.st.cfg.general.welcomed && !self.run.hands_off && self.panel().is_none() {
                     self.open(What::Welcome(0), None, None);
                 }
@@ -3341,6 +3344,7 @@ impl App {
         }
         let own = Version::own().to_string();
         let failed = std::mem::take(&mut self.memory.failed);
+        self.st.updated = failed.is_empty() && self.st.cfg.general.welcomed && Version::parse(&self.memory.ran).is_some_and(|v| v < Version::own());
         if self.memory.ran != own || !failed.is_empty() {
             self.memory.ran = own.clone();
             crate::install::refresh();

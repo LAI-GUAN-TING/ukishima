@@ -874,7 +874,7 @@ impl App {
                     self.submit(f);
                 } else if let Some(What::Welcome(n)) = self.panel() {
                     // At the first page this is the careful way: nobody turns everything on with a stray Enter.
-                    let next = if *n < 3 { Act::Open(What::Welcome(n + 1)) } else { Act::Close };
+                    let next = crate::views::welcome::next(*n);
                     self.act(next, self.keyboard());
                 }
                 return;

@@ -102,7 +102,7 @@ jobs:
         run: |
           mkdir pictures
           if exist frames move frames pictures\frames
-          for %%v in (bar-more home-sounds home-todo home-lyrics widget-gpu menu-desktops bluetooth settings-home settings-bar shot welcome0 welcome1 welcome2 welcome3 bar home-long songs-long songs-first settings-ai settings-search update updating stuck about widget-music home quick settings-home settings-privacy) do for %%l in (en zh-tw) do target\release\ukishima.exe --render %%v pictures\%%v-%%l.png %%l scale=1.5 accent=#5b9bd5
+          for %%v in (bar-more home-sounds home-todo home-lyrics widget-gpu menu-desktops bluetooth settings-home settings-bar shot welcome0 welcome1 welcome2 welcome3 welcome4 bar home-long songs-long songs-first settings-ai settings-search update updating stuck about widget-music home quick settings-home settings-privacy) do for %%l in (en zh-tw) do target\release\ukishima.exe --render %%v pictures\%%v-%%l.png %%l scale=1.5 accent=#5b9bd5
           for %%l in (en zh-tw) do target\release\ukishima.exe --render layers pictures\parts-%%l bar-song bar-more widget-music home-lyrics home-sounds home-todo home-day home widget-gpu menu-desktops shot start pill-music pill-timer pill-plug pill-ears pill-next pill-toast %%l scale=2 accent=#5b9bd5
       - uses: actions/upload-artifact@v4
         if: always()

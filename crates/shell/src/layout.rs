@@ -122,6 +122,10 @@ pub fn follow_island(x: f32, was: Rect, is: Rect) -> f32 {
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
+/// Down in the corner, out of the way of a browser that is being used next to it.
+pub fn corner(ctx: Ctx, s: (f32, f32)) -> Rect {
+    rect(MARGIN * 2.0, (ctx.h - s.1 - STRIP - MARGIN).max(MARGIN).round(), s.0, s.1)
+}
 
 #[cfg(test)]
 mod tests {
@@ -265,6 +269,7 @@ mod tests {
     fn what_is_new_makes_room_first() {
         let sh = shared();
         let (_, mut st) = screen(0.0, 0.0);
+        st.cfg.bar.order.splice(0..0, [Island::Memory, Island::Cpu, Island::Gpu]);
         let all = st.cfg.bar.order.clone();
         assert!(all.contains(&Island::Gpu) && all.contains(&Island::Desktops));
         for w in (900..2200).step_by(20) {
@@ -290,7 +295,8 @@ mod tests {
     #[test]
     fn panels_follow_their_island() {
         let sh = shared();
-        let (mut ctx, st) = screen(1920.0, 1080.0);
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.order.insert(0, Island::Cpu);
         let open = islands(&st, &sh, &mut ctx, Some((Island::Pill, (640.0, 615.0))));
         let rest = islands(&st, &sh, &mut ctx, None);
         let at = |places: &[(Island, Rect)], i| places.iter().find(|p| p.0 == i).unwrap().1;

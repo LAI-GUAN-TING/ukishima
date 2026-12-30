@@ -581,8 +581,22 @@ impl App {
                 if !self.run.trial {
                     self.act(Act::Autostart(true), self.keyboard());
                 }
-                // Weather, calendar and limits need something from the user.
+                // Music, weather, calendar and limits need something from the user.
                 self.act(Act::Open(What::Welcome(3)), self.keyboard());
+            }
+            Act::SignIn => {
+                // Whoever was shown this needs no hint about it later.
+                self.set(|c| c.home.played = true);
+                self.act(Act::Open(What::Welcome(crate::views::welcome::ASIDE)), self.keyboard());
+                if !self.run.hands_off {
+                    self.expect();
+                    util::thread("open", || {
+                        let page = "https://music.youtube.com/";
+                        if !util::run("msedge.exe", page, false) {
+                            util::open(page);
+                        }
+                    });
+                }
             }
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
