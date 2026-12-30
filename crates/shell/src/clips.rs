@@ -15,7 +15,7 @@ use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
-use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
+use smooth_core::stash::{is_shot, Picture, Sort, Stash, StashKind};
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, clipboard, keys, util, vault, wins};
 use std::rc::Rc;
@@ -59,6 +59,26 @@ const AGAIN: Duration = Duration::from_secs(5);
 const SNIPPING: &str = "Microsoft.ScreenSketch_";
 /// How many large pictures stay in memory while the list is open.
 const LARGE: usize = 12;
+
+/// Pictures whose list was lost would stay forever.
+pub fn sweep(stash: &Stash) {
+    // Nothing at all on the list can also mean that it could not be read this time.
+    if stash.items.is_empty() {
+        return;
+    }
+    let names = smooth_core::stash::names(&stash.items);
+    util::thread("sweep", move || {
+        for p in smooth_core::stash::strays(&file("stash"), &names, &file("stash.bad"), std::time::SystemTime::now()) {
+            for f in std::fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()) {
+                if f.extension().is_some_and(|e| e == "png" || e == "tmp") {
+                    let _ = std::fs::remove_file(f);
+                }
+            }
+            // A folder with anything else in it stays.
+            let _ = if p.is_dir() { std::fs::remove_dir(&p) } else { std::fs::remove_file(&p) };
+        }
+    });
+}
 
 impl App {
     /// Is this text to be on the list?
@@ -237,7 +257,8 @@ impl App {
             return true;
         }
         let clip = match k {
-            StashKind::Text(t) | StashKind::Code { code: t, .. } => Some(clipboard::Clip::Text(t.clone())),
+            StashKind::Code { code, .. } => return clipboard::write_secret(self.link_host(), code),
+            StashKind::Text(t) => Some(clipboard::Clip::Text(t.clone())),
             StashKind::Files(f) => {
                 Some(f.iter().inspect(|f| vault::lend(f)).filter(|f| std::path::Path::new(f).exists()).cloned().collect::<Vec<_>>()).filter(|f| !f.is_empty()).map(clipboard::Clip::Files)
             }
@@ -304,6 +325,9 @@ impl App {
         }
         if wins::foreground() != p.to {
             p.there = None;
+        } else if keys::pasting_by_hand() {
+            // The user was quicker. It is on the clipboard already, so pressing it again would paste it twice.
+            return;
         } else if !keys::busy() {
             // The window needs a moment to give the keyboard to the field that had it.
             if p.there.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(30) {

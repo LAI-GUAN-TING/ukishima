@@ -54,8 +54,8 @@ pub enum Cmd {
     WifiPower(bool),
     BluetoothPower(bool),
     Connect(String, Option<String>),
-    /// See whether joining this network has worked; so many looks are left, and whether to forget on failure.
-    Check(String, u8, bool),
+    /// See whether joining this network has worked; so many looks are left, whether to forget on failure, and which attempt it was.
+    Check(String, u8, bool, u32),
     Disconnect,
 }
 
@@ -280,7 +280,9 @@ fn profile_for(ssid: &str, password: &str, auth: DOT11_AUTH_ALGORITHM, cipher: D
     let key = if has_key { format!("<sharedKey><keyType>{kind}</keyType><protected>false</protected><keyMaterial>{}</keyMaterial></sharedKey>", esc(password)) } else { String::new() };
     // Anybody can put up an open network with the same name, so those are never joined unasked.
     let s = esc(ssid);
-    Some(format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security><authEncryption><authentication>{auth_name}</authentication><encryption>{enc_name}</encryption><useOneX>false</useOneX></authEncryption>{key}</security></MSM></WLANProfile>"))
+    // By the name alone Windows only finds networks with plain English letters in it.
+    let hex: String = ssid.bytes().map(|b| format!("{b:02X}")).collect();
+    Some(format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><hex>{hex}</hex><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security><authEncryption><authentication>{auth_name}</authentication><encryption>{enc_name}</encryption><useOneX>false</useOneX></authEncryption>{key}</security></MSM></WLANProfile>"))
 }
 
 /// Reports whenever something connects by Bluetooth or leaves; what is there at the beginning comes first. Mice and the
@@ -364,6 +366,28 @@ fn levels() -> Result<Vec<Level>> {
     Ok(all.into_iter().filter_map(one).collect())
 }
 
+/// Tells apart the attempts to join a network: the looks after an older one go on while there is a newer one.
+#[derive(Default)]
+struct Attempts {
+    count: u32,
+    /// What the last one was for.
+    ssid: String,
+}
+impl Attempts {
+    fn begin(&mut self, ssid: &str) -> u32 {
+        self.count += 1;
+        self.ssid = ssid.into();
+        self.count
+    }
+    fn latest(&self, n: u32) -> bool {
+        n == self.count
+    }
+    /// The same network was tried once more, maybe with the right password now.
+    fn repeated(&self, ssid: &str, n: u32) -> bool {
+        !self.latest(n) && ssid == self.ssid
+    }
+}
+
 pub fn start(post: Post<Net>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
@@ -387,6 +411,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         let mut net = Net::default();
         let mut pending: Option<Scan> = None;
         let mut last = None;
+        let mut attempts = Attempts::default();
         let mut cmd = Cmd::Refresh;
         loop {
             let scan = matches!(cmd, Cmd::Scan);
@@ -402,25 +427,31 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
                 Cmd::Connect(ssid, pw) => {
                     net.failed = None;
+                    let n = attempts.begin(&ssid);
                     match Wlan::open().and_then(|w| w.connect(&ssid, pw.as_deref())) {
-                        Some(forget_on_fail) => later(&own, 1500, Cmd::Check(ssid, 10, forget_on_fail)),
+                        Some(forget_on_fail) => later(&own, 1500, Cmd::Check(ssid, 10, forget_on_fail, n)),
                         None => net.failed = Some(ssid),
                     }
                     later(&own, 2500, Cmd::Scan);
                 }
-                Cmd::Check(ssid, left, forget_on_fail) => {
+                // Joining it once more has a password and looks of its own.
+                Cmd::Check(ssid, _, _, n) if attempts.repeated(&ssid, n) => {}
+                Cmd::Check(ssid, left, forget_on_fail, n) => {
                     if let Some(w) = Wlan::open() {
                         let on = w.list().is_ok_and(|l| l.iter().any(|w| w.ssid == ssid && w.connected));
                         if on {
                             later(&own, 0, Cmd::Scan);
                         } else if left > 0 {
-                            later(&own, 1500, Cmd::Check(ssid, left - 1, forget_on_fail));
+                            later(&own, 1500, Cmd::Check(ssid, left - 1, forget_on_fail, n));
                         } else {
                             // A wrong password must not stay, or nobody would be asked for the right one.
                             if forget_on_fail {
                                 w.forget(&ssid);
                             }
-                            net.failed = Some(ssid);
+                            // Nobody waits for it any more once another network was chosen.
+                            if attempts.latest(n) {
+                                net.failed = Some(ssid);
+                            }
                             later(&own, 0, Cmd::Scan);
                         }
                     }
@@ -472,6 +503,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_older_attempt_leaves_a_newer_one_alone() {
+        let mut a = Attempts::default();
+        let (home, cafe) = (a.begin("Home"), a.begin("Cafe"));
+        assert!(a.latest(cafe) && !a.latest(home), "nobody is told about the network that was left");
+        assert!(!a.repeated("Home", home), "but its wrong password goes");
+        let again = a.begin("Home");
+        assert!(a.repeated("Home", home) && !a.repeated("Home", again));
+        assert!(!a.repeated("Cafe", cafe));
+    }
+    #[test]
     fn read_again_only_when_our_adapter_finishes_scanning() {
         let (tx, rx) = channel();
         let n = Notice { interface: GUID::from_u128(1), until: Instant::now(), tx };
@@ -495,6 +536,13 @@ mod tests {
         assert!(matches!(Scan::next(&rx, Some(Instant::now() + Duration::from_secs(4))), Some(Cmd::Disconnect)));
         let until = Instant::now();
         assert!(matches!(Scan::next(&rx, Some(until)), Some(Cmd::Scanned(t)) if t == until));
+    }
+    #[test]
+    fn names_are_also_given_as_bytes() {
+        for (name, hex) in [("Cafe 1", "436166652031"), ("Eylül", "45796CC3BC6C"), ("Łódź", "C581C3B364C5BA"), ("Дом", "D094D0BED0BC"), ("家", "E5AEB6"), ("📱", "F09F93B1")] {
+            let p = profile_for(name, "secret", DOT11_AUTH_ALGO_RSNA_PSK, DOT11_CIPHER_ALGO_CCMP).unwrap();
+            assert!(p.contains(&format!("<SSID><hex>{hex}</hex><name>{name}</name></SSID>")), "{name}");
+        }
     }
     #[test]
     fn open_profile() {

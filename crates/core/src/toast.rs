@@ -1,7 +1,17 @@
 //! What a notification says and shows, taken from its original text (XML).
 
-/// The words in it, one entry for each piece of text that is not empty.
-pub fn lines(xml: &str) -> Vec<String> {
+/// The words in it, one entry for each piece of text that is not empty. `values` are the names and words
+/// that Windows keeps beside the text, for the places where it only says `{name}`.
+pub fn lines(xml: &str, values: &[(String, String)]) -> Vec<String> {
+    texts(xml, values).into_iter().filter(|(_, source)| !source).map(|(t, _)| t).collect()
+}
+/// Where it comes from, if it says so apart from the message. Browsers put the address of the website there.
+pub fn source(xml: &str, values: &[(String, String)]) -> Option<String> {
+    let (t, _) = texts(xml, values).into_iter().find(|(_, source)| *source)?;
+    Some(t.strip_prefix("www.").unwrap_or(&t).to_string())
+}
+/// Each piece of text, and whether it is the source.
+fn texts(xml: &str, values: &[(String, String)]) -> Vec<(String, bool)> {
     let mut out = vec![];
     // Buttons and fields come after the visible part.
     let mut rest = xml;
@@ -20,10 +30,11 @@ pub fn lines(xml: &str) -> Vec<String> {
         }
         let Some((text, tail)) = text_content(after) else { break };
         rest = tail;
-        let words = text.trim();
+        let words = value(text.trim(), values).unwrap_or(text.trim());
         if !words.is_empty() {
             // However a file ends its lines, XML has only one way.
-            out.push(words.replace("\r\n", "\n"));
+            let source = attr(tag, "placement").is_some_and(|p| p.eq_ignore_ascii_case("attribution"));
+            out.push((words.replace("\r\n", "\n"), source));
         }
     }
     out
@@ -48,7 +59,11 @@ fn text_content(mut s: &str) -> Option<(String, &str)> {
         };
     }
 }
-
+/// What `{name}` stands for. A name without a value is no name, but something in braces.
+fn value<'a>(words: &str, values: &'a [(String, String)]) -> Option<&'a str> {
+    let name = words.strip_prefix('{')?.strip_suffix('}')?;
+    values.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim())
+}
 /// A `>` inside of quotes does not end a tag.
 fn end_of_tag(s: &str) -> Option<usize> {
     let mut quote = None;
@@ -175,18 +190,46 @@ mod tests {
             <image src="x"/><group><subgroup><text id='2' lang="a>b">1 &lt; 2 &#380;&#x142;&nbsp;</text></subgroup></group><text><![CDATA[a & b]]></text><text>c{end}d</text></binding></visual>
             <actions><input id="r" type="text"/><action content="x"/><text>no</text></actions></toast>"#
             .replace("{end}", "\r\n");
-        assert_eq!(lines(xml), ["Ola & Jan", "1 < 2 żł&nbsp;", "a & b", "c\nd"]);
+        assert_eq!(lines(xml, &[]), ["Ola & Jan", "1 < 2 żł&nbsp;", "a & b", "c\nd"]);
         for x in ["", "<text", "<text>", "<text>ą", "<texts>a</texts>", "<text a=\"", "<toast><visual/></toast>", "&", "<text>&</text"] {
-            assert!(lines(x).iter().all(|l| l == "&"), "{x}");
+            assert!(lines(x, &[]).iter().all(|l| l == "&"), "{x}");
         }
+    }
+    /// As Chromium writes them.
+    #[test]
+    fn keeps_the_website_apart_from_the_message() {
+        let of =
+            |site: &str| format!(r#"<toast><visual><binding template="ToastGeneric"><text>Instagram</text><text>Yoo</text><text placement="Attribution">{site}</text></binding></visual></toast>"#);
+        assert_eq!(lines(&of("www.instagram.com"), &[]), ["Instagram", "Yoo"]);
+        assert_eq!(source(&of("www.instagram.com"), &[]).as_deref(), Some("instagram.com"));
+        assert_eq!(source(&of("example.com:8080"), &[]).as_deref(), Some("example.com:8080"));
+        assert_eq!(source(&of(""), &[]), None);
+        // Other programs name a source this way too.
+        let sms = "<text placement = 'Attribution'>Via SMS</text><text>a</text>";
+        assert_eq!((lines(sms, &[]), source(sms, &[]).as_deref()), (vec!["a".to_string()], Some("Via SMS")));
+        assert_eq!(lines(r#"<text hint-placement="attribution">a</text><text placement="">b</text>"#, &[]), ["a", "b"]);
+        // What a website writes itself is no source.
+        assert_eq!(source("<toast><visual><text>a</text><text>placement=\"attribution\"</text></visual></toast>", &[]), None);
     }
     #[test]
     fn literal_tags_do_not_end_a_notification() {
         let xml = "<visual><text>A &amp; <![CDATA[</text> &amp; </visual>]]> B</text><text>Next</text></visual><text>Action</text>";
-        assert_eq!(lines(xml), ["A & </text> &amp; </visual> B", "Next"]);
-        assert_eq!(lines("<text>One<!-- two --> three</text>"), ["One three"]);
-        assert_eq!(lines("<text>One <b>two</b></text><text>Next</text>"), ["One two", "Next"]);
-        assert!(lines("<text><![CDATA[unfinished</text>").is_empty());
+        assert_eq!(lines(xml, &[]), ["A & </text> &amp; </visual> B", "Next"]);
+        assert_eq!(lines("<text>One<!-- two --> three</text>", &[]), ["One three"]);
+        assert_eq!(lines("<text>One <b>two</b></text><text>Next</text>", &[]), ["One two", "Next"]);
+        assert!(lines("<text><![CDATA[unfinished</text>", &[]).is_empty());
+    }
+    #[test]
+    fn puts_the_values_in() {
+        let of = |words: &[&str]| words.iter().map(|w| format!("<text>{w}</text>")).collect::<String>();
+        let values = [("title", "Ola & {body}"), ("body", " 1 &lt; 2\r\n3 "), ("none", "")].map(|(k, v)| (k.to_string(), v.to_string()));
+        // They are not XML, and nothing in them is a name again.
+        assert_eq!(lines(&of(&["{title}", " {body} ", "{none}"]), &values), ["Ola & {body}", "1 &lt; 2\n3"]);
+        // Braces that somebody wrote stay.
+        let own = ["{other}", "{Title}", "a {title}", "{}", "{", "}"];
+        assert_eq!(lines(&of(&own), &values), own);
+        assert_eq!(lines(&of(&["{title}"]), &[]), ["{title}"]);
+        assert_eq!(source(r#"<text placement="attribution">{title}</text>"#, &values).as_deref(), Some("Ola & {body}"));
     }
     #[test]
     fn finds_who_wrote() {
