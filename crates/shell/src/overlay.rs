@@ -751,9 +751,9 @@ impl Overlay {
         let r = bar.page.out.sprites.iter().find(|s| s.key == id)?.r.offset(bar.rect.x, bar.rect.y);
         pixels(r, self.scale, (self.m.x, self.m.y))
     }
-    /// The middle of the pill, about as large as an icon.
+    /// The middle of the pill, about as large as an icon. Also while it is away: it is back when the window has gone.
     pub fn pill(&self) -> Option<[i16; 4]> {
-        let r = self.island(Island::Pill).filter(|_| self.side.shows(Island::Pill))?;
+        let r = self.island(Island::Pill)?;
         pixels(r.center(r.h, r.h), self.scale, (self.m.x, self.m.y))
     }
 
@@ -926,7 +926,7 @@ impl Overlay {
     /// The picture of a window shrinks into the pill, from where the window is. Says how long that takes; `None` if it cannot go.
     pub fn swallow(&mut self, motion: Motion, b: &Bitmap, (x, y, w, h): (i32, i32, i32, i32)) -> Option<Duration> {
         let (time, k) = (motion.flight(), self.scale);
-        let pill = self.surface(Slot::Bar(Island::Pill)).filter(|s| !time.is_zero() && self.side.shows(Island::Pill) && matches!(s.what, What::Island(_)))?.rect;
+        let pill = self.surface(Slot::Bar(Island::Pill)).filter(|s| !time.is_zero() && matches!(s.what, What::Island(_)))?.rect;
         let pill = px(pill, k);
         let from = rect((x - self.m.x) as f32, (y - self.m.y) as f32, w as f32, h as f32);
         let small = (pill.h * 0.7 / from.h).min(pill.w * 0.8 / from.w);
@@ -937,6 +937,11 @@ impl Overlay {
         smooth_compose::play::dissolve(&v, time).ok()?;
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.window_flight = Some(v);
+        if self.side == Side::Gone {
+            // A maximised window keeps the bar away. It comes back as soon as the window goes, and the picture leads the way.
+            self.wake();
+            self.hide_at = Some(Instant::now() + time + Duration::from_millis(400));
+        }
         self.raise();
         Some(time)
     }

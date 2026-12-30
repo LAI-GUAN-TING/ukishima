@@ -423,6 +423,9 @@ pub fn animates(h: isize, on: bool) -> bool {
     let off = BOOL::from(!on);
     unsafe { DwmSetWindowAttribute(hwnd(h), DWMWA_TRANSITIONS_FORCEDISABLED, &off as *const _ as _, size_of::<BOOL>() as u32) }.is_ok()
 }
+pub fn maximize(h: isize) {
+    let _ = unsafe { ShowWindowAsync(hwnd(h), SW_MAXIMIZE) };
+}
 /// The same without waking the window behind it.
 pub fn put_away(h: isize) {
     unsafe {

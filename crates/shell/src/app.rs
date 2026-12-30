@@ -179,6 +179,8 @@ pub struct Run {
     pub stop: Option<u64>,
     /// And to bring up its window before that.
     pub tuck: bool,
+    /// As large as the screen.
+    pub wide: bool,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
@@ -1217,7 +1219,7 @@ impl App {
         }
         self.aim();
         let motion = self.motion;
-        let time = (!motion.flight().is_zero() && self.visible && !self.game).then(|| wins::portrait(h)).flatten().and_then(|(p, at)| {
+        let time = (!motion.flight().is_zero() && self.visible).then(|| wins::portrait(h)).flatten().and_then(|(p, at)| {
             let m = util::monitor_at(at.0 + at.2 / 2, at.1 + at.3 / 2);
             let s = self.screens.iter_mut().find(|s| s.m.id == m)?;
             wins::animates(h, false);
@@ -1584,6 +1586,9 @@ impl App {
                 if let Some(h) = self.ytm.filter(|_| std::mem::take(&mut self.run.tuck)) {
                     wins::activate(h);
                     self.beside_bar(h);
+                    if self.run.wide {
+                        wins::maximize(h);
+                    }
                     self.run.stop = Some(0);
                     self.later(Tick::Rest, 3000);
                     return;

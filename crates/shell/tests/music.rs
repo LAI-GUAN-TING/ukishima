@@ -60,16 +60,21 @@ fn no_window_comes_up_for_a_playlist() {
 #[test]
 #[ignore]
 fn the_window_goes_into_the_pill() {
+    goes("1");
+    // With that the bar was away before.
+    goes("wide");
+}
+fn goes(how: &str) {
     // A Windows for servers has its animations turned off. The number itself is handed over in place of a pointer to it.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, Some(1 as _), SPIF_SENDCHANGE).unwrap();
     }
     let exe = env!("CARGO_BIN_EXE_ukishima");
-    let data = std::env::temp_dir().join(format!("ukishima-tuck-{}", std::process::id()));
+    let data = std::env::temp_dir().join(format!("ukishima-tuck-{how}-{}", std::process::id()));
     std::fs::create_dir_all(&data).unwrap();
     let start = |args: &[&str], play: &str| {
-        Command::new(exe).args(args).env("SMOOTH_HOME", &data).env("SMOOTH_TEST", "1").env("UKISHIMA_PLAY", play).env("UKISHIMA_STOP", "45").env("UKISHIMA_TUCK", "1").spawn().unwrap()
+        Command::new(exe).args(args).env("SMOOTH_HOME", &data).env("SMOOTH_TEST", "1").env("UKISHIMA_PLAY", play).env("UKISHIMA_STOP", "45").env("UKISHIMA_TUCK", how).spawn().unwrap()
     };
     let known = wins::pages();
     let mut child = start(&["--try"], "https://music.youtube.com/watch?list=PLukishimadoesnotexist00");
@@ -100,7 +105,7 @@ fn the_window_goes_into_the_pill() {
         if went.is_some_and(|t| t.elapsed() > Duration::from_millis(1500)) {
             break;
         }
-        let p = wins::snap((at.0 - 60, 0, at.2 + 120, at.1 + at.3)).unwrap();
+        let p = wins::snap(((at.0 - 60).max(0), 0, at.2 + 120, at.1 + at.3)).unwrap();
         frames.push((went.map(|t| t.elapsed()), p));
         if went.is_none() && frames.len() > 6 {
             frames.remove(0);
@@ -113,7 +118,7 @@ fn the_window_goes_into_the_pill() {
     let other = |p: &smooth_platform::image::Pixels| p.bgra.as_chunks::<4>().0.iter().zip(last.as_chunks::<4>().0).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24)).count();
     let seen: Vec<_> = frames.iter().map(|(t, p)| (t.map(|t| t.as_millis()), other(p))).collect();
     println!("{seen:?}");
-    if let Some(dir) = std::env::var_os("UKISHIMA_FRAMES").map(std::path::PathBuf::from) {
+    if let Some(dir) = std::env::var_os("UKISHIMA_FRAMES").map(|d| std::path::PathBuf::from(d).join(how)) {
         std::fs::create_dir_all(&dir).unwrap();
         for (i, (_, p)) in frames.iter().enumerate().take(40) {
             smooth_platform::image::save_png(&dir.join(format!("{i:02}.png")), p).unwrap();
