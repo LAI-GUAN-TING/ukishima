@@ -188,6 +188,10 @@ impl App {
             }
             Act::Paste(id) => self.paste(id),
             Act::StashCopy(id) => self.copy_item(id),
+            Act::Words(path) => {
+                self.close(true);
+                crate::jobs::words(&self.link, path);
+            }
             Act::Sort(s) => self.sort_clips(s),
             Act::Edit(p) => self.draw_on(p),
             Act::StashPin(id) => {

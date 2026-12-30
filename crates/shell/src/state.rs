@@ -196,6 +196,8 @@ pub enum Act {
     StashPin(u64),
     StashDelete(u64),
     StashClear,
+    /// Copy the words in a picture.
+    Words(String),
     Sort(Sort),
     /// Draw on a picture.
     Edit(String),
@@ -476,6 +478,8 @@ pub struct State {
     pub sort: Sort,
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
+    /// Whether Windows can read words in pictures; asked when it first matters.
+    pub reads: Option<bool>,
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
@@ -581,6 +585,7 @@ impl State {
             clips: vec![],
             sort: Sort::All,
             selected: 0,
+            reads: None,
             screen_day: 0,
             wifi_ask: None,
             switch: vec![],

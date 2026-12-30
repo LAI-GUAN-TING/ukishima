@@ -149,6 +149,16 @@ impl StashItem {
     }
 }
 
+/// Lines read from a picture as one text. Between the signs of Chinese and Japanese the reader leaves spaces that nobody wrote.
+pub fn read_text(lines: &[String]) -> String {
+    let sign = |c: char| matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}');
+    let joined = |l: &String| {
+        let c: Vec<char> = l.trim().chars().collect();
+        (0..c.len()).filter(|&i| !(c[i] == ' ' && sign(c[i - 1]) && sign(c[i + 1]))).map(|i| c[i]).collect::<String>()
+    };
+    lines.iter().map(joined).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\r\n")
+}
+
 /// Is this file a picture, by its name?
 pub fn is_picture(path: &str) -> bool {
     let end = path.rsplit(['\\', '/']).next().and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
@@ -286,6 +296,14 @@ fn images(v: &[StashItem]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn text_from_a_picture_is_put_together() {
+        let read = |l: &[&str]| read_text(&l.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        assert_eq!(read(&["Two words ", "", "and more"]), "Two words\r\nand more");
+        assert_eq!(read(&["設 定 を 開 く", "Windows の 設 定 11"]), "設定を開く\r\nWindows の設定 11");
+        assert_eq!(read(&["설정 열기", " "]), "설정 열기");
+        assert_eq!(read(&[]), "");
+    }
     #[test]
     fn a_restart_empties_it() {
         let mut s = Stash::default();

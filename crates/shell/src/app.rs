@@ -1897,6 +1897,11 @@ impl App {
                 }
                 self.dirty |= topic::STATS;
             }
+            Msg::Reads(yes) => {
+                self.st.reads = Some(yes);
+                self.dirty |= topic::ALL;
+            }
+            Msg::Words(found) => self.words(found),
             Msg::Copied(c) => self.copied(c),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
@@ -2730,6 +2735,9 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
+        if self.st.reads.is_none() && matches!(w, What::Clips | What::Shot | What::Home) {
+            jobs::reads(&self.link);
+        }
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {

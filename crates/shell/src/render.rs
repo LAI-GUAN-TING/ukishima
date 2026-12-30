@@ -163,6 +163,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.field = Some(Field::Clips);
             st.clips = st.stash.find(st.draft(Field::Clips), st.sort);
             st.selected = st.newest();
+            st.reads = Some(true);
             match name {
                 "shot" => What::Shot,
                 "pill-shot" => {
