@@ -3,8 +3,9 @@
 use smooth_platform::wins;
 use std::process::Command;
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::RECT;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPIF_SENDCHANGE, SPI_SETCLIENTAREAANIMATION};
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SystemParametersInfoW, SM_CXSCREEN, SM_CYSCREEN, SPIF_SENDCHANGE, SPI_GETWORKAREA, SPI_SETCLIENTAREAANIMATION, SPI_SETWORKAREA};
 
 /// Whoever picks a playlist wants to hear it and not to see a window, whatever happens. On a computer that nobody is
 /// signed in on, and that has no loudspeaker, a lot does.
@@ -61,10 +62,22 @@ fn no_window_comes_up_for_a_playlist() {
 #[ignore]
 fn the_window_goes_into_the_pill() {
     goes("1");
-    // With that the bar was away before.
-    goes("wide");
+    // Without a taskbar that keeps its place a maximised window goes down to the edge, and the bar would leave.
+    let (mut was, mut all) = (RECT::default(), RECT::default());
+    unsafe {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut was as *mut _ as _), Default::default()).unwrap();
+        (all.right, all.bottom) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut all as *mut _ as _), SPIF_SENDCHANGE).unwrap();
+    }
+    let end = std::panic::catch_unwind(|| goes("wide"));
+    unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut was as *mut _ as _), SPIF_SENDCHANGE).unwrap() };
+    let low = end.unwrap_or_else(|e| std::panic::resume_unwind(e));
+    println!("it ended at {low} of {}", all.bottom);
+    // The bar stayed, and the buttons of the player were not below it.
+    assert!(low > all.bottom / 2 && low < all.bottom - 30, "the bar did not stay above a maximised window");
 }
-fn goes(how: &str) {
+/// Says how far down its window went at last.
+fn goes(how: &str) -> i32 {
     // A Windows for servers has its animations turned off. The number itself is handed over in place of a pointer to it.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -86,6 +99,7 @@ fn goes(how: &str) {
     let mut frames = vec![];
     let mut went = None;
     let (mut h, mut at) = (0, (0, 0, 0, 0));
+    let mut low = 0;
     while since.elapsed() < Duration::from_secs(80) {
         if h == 0 {
             // For good, and not while it is on its way out of sight.
@@ -101,6 +115,8 @@ fn goes(how: &str) {
         }
         if went.is_none() && wins::is_down(h) {
             went = Some(Instant::now());
+        } else if let Some(b) = wins::bounds(h).filter(|_| went.is_none()) {
+            low = b.1 + b.3;
         }
         if went.is_some_and(|t| t.elapsed() > Duration::from_millis(1500)) {
             break;
@@ -126,4 +142,5 @@ fn goes(how: &str) {
     }
     let moving = seen.iter().filter(|(t, n)| t.is_some_and(|t| t > 60) && *n > 400).count();
     assert!(moving >= 5, "nobody could see where it went");
+    low
 }

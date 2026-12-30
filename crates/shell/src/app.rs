@@ -255,6 +255,14 @@ struct Rest {
     /// What it would go on with. Nobody is told, for whoever stopped the music wants to see nothing of it.
     track: Option<media::Track>,
 }
+/// A maximised window that ends at the bar for a while: on which screen, how it was before, and how often it was asked.
+#[derive(Clone, Copy)]
+struct Fitted {
+    h: isize,
+    m: isize,
+    was: (i32, i32, i32, i32),
+    tries: u8,
+}
 
 pub struct App {
     pub gfx: Rc<Gfx>,
@@ -302,11 +310,17 @@ pub struct App {
     pub ytm: Option<isize>,
     /// It was brought up to look for a song, and since when.
     pub looking: Option<(isize, Instant)>,
+    /// The screen it was asked for on, where the bar stays meanwhile.
+    pub seek: isize,
+    /// That window is maximised and was made to end at the bar.
+    fitted: Option<Fitted>,
     /// The music was stopped, but its window stays for a while, out of sight, so that the next playlist begins at once.
     /// How far the pill is with that.
     caught: u8,
     /// The window that is being put away, and whether it is gone already.
     tucked: Option<(isize, bool)>,
+    /// The screen on which that happens.
+    nest: isize,
     /// The sound to work by began with a focus session and ends with it.
     focus_plays: bool,
     rest: Option<Rest>,
@@ -474,10 +488,13 @@ impl App {
             passing: None,
             ytm,
             looking: None,
+            seek: 0,
+            fitted: None,
             rest: None,
             focus_plays: false,
             caught: 0,
             tucked: None,
+            nest: 0,
             closing: vec![],
             sang: (None, None),
             skipped: None,
@@ -958,12 +975,14 @@ impl App {
                 Some((h, false)) => {
                     wins::minimize(h);
                     self.tucked = Some((h, true));
-                    self.after(Tick::Tuck, 900);
+                    self.after(Tick::Tuck, 900.max(self.motion.flight().as_millis() as u64 + 250));
                 }
                 Some((h, true)) => {
                     wins::animates(h, true);
                     self.tucked = None;
                     self.screens.iter_mut().for_each(|s| s.end_window_flight());
+                    // The bar waited for it.
+                    self.look_around();
                 }
                 None => {}
             },
@@ -1227,14 +1246,16 @@ impl App {
             if time.is_none() {
                 wins::animates(h, true);
             }
-            time
+            time.map(|t| (t, m))
         });
-        let Some(time) = time else { return wins::minimize(h) };
+        let Some((time, nest)) = time else { return wins::minimize(h) };
         // The picture has to be there before the window goes.
         self.tucked = Some((h, false));
         self.later(Tick::Tuck, 40);
         self.caught = 0;
         self.later(Tick::Caught, (time.as_millis() as u64).saturating_sub(90));
+        self.nest = nest;
+        self.aside();
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
@@ -1272,7 +1293,9 @@ impl App {
     /// Play it: in the window of YouTube Music that is there, if the extension in Edge can do that, or else in a new one.
     pub fn play_song(&mut self, s: Song) {
         let (key, name) = (s.key().to_string(), s.name.clone());
-        self.looking = None;
+        if self.looking.take().is_some() {
+            self.after(Tick::Look, 50);
+        }
         self.rest = None;
         let coming = self.song.as_ref().is_some_and(|o| o.key.is_some() && o.ask.is_none() && o.window.is_none() && !o.drop);
         let way = way(self.edge.there(), self.installed(), self.own_page().is_some());
@@ -1424,6 +1447,7 @@ impl App {
             old = o.old;
         }
         if play.is_none() {
+            self.seek = self.here();
             if let Some(h) = old.take() {
                 wins::close(h);
             }
@@ -1587,6 +1611,8 @@ impl App {
                     wins::activate(h);
                     self.beside_bar(h);
                     if self.run.wide {
+                        // As if somebody looked for a song there.
+                        (self.seek, self.looking) = (self.here(), Some((h, Instant::now())));
                         wins::maximize(h);
                     }
                     self.run.stop = Some(0);
@@ -1817,10 +1843,14 @@ impl App {
         if t.playing || self.sang.0.as_ref().is_some_and(|s| s.title == t.title) {
             self.sang.0 = Some(t.clone());
         }
-        let Some((h, _)) = self.looking.filter(|_| found && self.st.cfg.home.tidy && !self.waiting(Tick::Tidy)) else { return };
+        let Some((h, _)) = self.looking.filter(|_| found && !self.waiting(Tick::Tidy)) else { return };
         // The buttons of the bar do the same, and then somebody may still be looking.
         let skipped = self.skipped.is_some_and(|s| s.elapsed() < Duration::from_secs(4));
-        if !skipped && wins::root_owner(wins::foreground()) == h {
+        if !skipped && !self.st.cfg.home.tidy {
+            // The window stays, but nobody looks for anything in it any more.
+            self.looking = None;
+            self.after(Tick::Look, 50);
+        } else if !skipped && wins::root_owner(wins::foreground()) == h {
             // Long enough to see that it was the right one.
             self.later(Tick::Tidy, 900);
         }
@@ -1997,7 +2027,7 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
-                if self.game {
+                if self.game || self.looking.is_some() {
                     self.after(Tick::Windows, 40);
                 }
             }
@@ -2567,6 +2597,7 @@ impl App {
         // Start takes focus from the game. Keep checking the window it will return to.
         let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
+        self.fit();
         self.reached.clear();
         for s in &self.screens {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
@@ -2621,14 +2652,65 @@ impl App {
         }
         self.aside();
     }
+    /// The screen where the bar stays although a window reaches it: from asking for the window of YouTube Music until a song
+    /// is picked and the picture of the window has arrived in the pill. Whoever turns to something else ends that as well.
+    fn kept(&self) -> Option<isize> {
+        if self.tucked.is_some() {
+            return Some(self.nest);
+        }
+        if self.song.as_ref().is_some_and(|o| o.key.is_none() && o.since.elapsed() < Duration::from_secs(10)) {
+            return Some(self.seek);
+        }
+        let (h, since) = self.looking.filter(|l| wins::exists(l.0))?;
+        // It takes a moment until it is up and has the keyboard.
+        let fresh = since.elapsed() < Duration::from_secs(2);
+        if wins::is_down(h) {
+            return fresh.then_some(self.seek);
+        }
+        let front = wins::foreground();
+        let ours = front == 0 || wins::root_owner(front) == h || self.screens.iter().any(|s| s.input == front);
+        let (x, y, w, t) = wins::bounds(h)?;
+        let m = util::monitor_at(x + w / 2, y + t / 2);
+        // Put on top of the bar by hand, its own buttons matter more.
+        let under = || !wins::maximised(h) && self.screens.iter().any(|s| s.m.id == m && wins::reaches(h, m, s.area(&self.st)));
+        (fresh || ours && !under()).then_some(m)
+    }
+    /// While the bar stays, a maximised window of YouTube Music ends at it, so that its buttons are not below. Later it gets
+    /// all of the screen back.
+    fn fit(&mut self) {
+        let hides = matches!(self.st.cfg.bar.hide, Hide::Covered | Hide::Maximized);
+        let kept = self.kept().filter(|_| hides && self.tucked.is_none());
+        let want = kept.zip(self.looking).map(|(m, l)| (m, l.0)).filter(|(_, h)| !wins::is_down(*h) && wins::maximised(*h) && wins::fullscreen(*h).is_none());
+        if let Some(Fitted { h, m, was, .. }) = self.fitted.filter(|f| want != Some((f.m, f.h))) {
+            self.fitted = None;
+            let going = self.tucked.is_some_and(|t| t.0 == h);
+            let there = wins::bounds(h).is_some_and(|b| util::monitor_at(b.0 + b.2 / 2, b.1 + b.3 / 2) == m);
+            if !going && there && !wins::is_down(h) && wins::maximised(h) {
+                wins::stretch(h, was);
+                self.after(Tick::Look, 120);
+            }
+        }
+        let Some((m, h)) = want else { return };
+        let Some(area) = self.screen(m).map(|s| s.area(&self.st)).filter(|a| wins::reaches(h, m, *a)) else { return };
+        let Some(now) = wins::bounds(h) else { return };
+        let (was, tries) = self.fitted.map_or((now, 0), |f| (f.was, f.tries));
+        // One that does not listen is left alone.
+        if tries < 3 {
+            self.fitted = Some(Fitted { h, m, was, tries: tries + 1 });
+            let (x, y, w, t) = now;
+            let to = if self.st.cfg.bar.edge == Edge::Bottom { (x, y, w, area.1 - y) } else { (x, area.3, w, y + t - area.3) };
+            wins::stretch(h, to);
+        }
+    }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
+        let kept = self.kept();
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
+            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id) && kept != Some(id);
             // It does not leave from under the pointer, except for something that is full screen.
             if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);

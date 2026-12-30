@@ -498,6 +498,7 @@ impl App {
                 let there = self.st.wins.iter().filter(|w| !self.closes(w.hwnd)).find(|w| own.map_or_else(|| page(w.hwnd), |h| h == w.hwnd)).map(|w| (w.hwnd, w.minimized));
                 // Like the icon of an app: in front already, so put it away.
                 let front = there.is_some_and(|(h, away)| h == self.st.active && !away);
+                self.seek = self.here();
                 self.close(false);
                 if let Some((h, _)) = there {
                     if front {
@@ -508,6 +509,7 @@ impl App {
                             self.beside_bar(h);
                         }
                         self.looking = Some((h, Instant::now()));
+                        self.look_around();
                     }
                 } else {
                     self.open_song("https://music.youtube.com/".into(), None);

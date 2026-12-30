@@ -16,6 +16,8 @@ New
 Better
 
 - Windows shrink into their icon on the bar, and the window of YouTube Music flies into the pill, which gives way a little.
+- Looking for a song in the window of YouTube Music keeps the bar in sight, also next to maximised windows, until the song is picked and the
+  window has flown into the pill.
 - Stopping the music leaves YouTube Music at rest for as long as Ukishima runs, so that the next playlist begins at once.
 - Long to-dos are shown in full.
 - Pictures in the clipboard list are encrypted on the disk, like the texts already were.
