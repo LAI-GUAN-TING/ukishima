@@ -616,7 +616,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
     cfg.bar.edge = smooth_core::config::Edge::Bottom;
-    cfg.bar.order = vec![Island::Memory, Island::Cpu, Island::Status, Island::Pill, Island::Music, Island::Apps, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "台北".into(), region: "台灣".into(), lat: 25.0, lon: 121.5 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
