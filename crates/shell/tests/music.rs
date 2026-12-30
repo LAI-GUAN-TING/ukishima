@@ -3,9 +3,8 @@
 use smooth_platform::wins;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::RECT;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SystemParametersInfoW, SM_CXSCREEN, SM_CYSCREEN, SPIF_SENDCHANGE, SPI_GETWORKAREA, SPI_SETCLIENTAREAANIMATION, SPI_SETWORKAREA};
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SystemParametersInfoW, SM_CXSCREEN, SM_CYSCREEN, SPIF_SENDCHANGE, SPI_SETCLIENTAREAANIMATION};
 
 /// Whoever picks a playlist wants to hear it and not to see a window, whatever happens. On a computer that nobody is
 /// signed in on, and that has no loudspeaker, a lot does.
@@ -118,19 +117,13 @@ fn a_new_version_steps_in_and_says_hello() {
 #[ignore]
 fn the_window_goes_into_the_pill() {
     goes("1");
-    // Without a taskbar that keeps its place a maximised window goes down to the edge, and the bar would leave.
-    let (mut was, mut all) = (RECT::default(), RECT::default());
-    unsafe {
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut was as *mut _ as _), Default::default()).unwrap();
-        (all.right, all.bottom) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-        SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut all as *mut _ as _), SPIF_SENDCHANGE).unwrap();
-    }
-    let end = std::panic::catch_unwind(|| goes("wide"));
-    unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut was as *mut _ as _), SPIF_SENDCHANGE).unwrap() };
-    let low = end.unwrap_or_else(|e| std::panic::resume_unwind(e));
-    println!("it ended at {low} of {}", all.bottom);
+    // At the bottom and in place of the taskbar, the way most people have it: a maximised window goes down to the edge there,
+    // and the bar would leave.
+    let low = goes("wide");
+    let all = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    println!("it ended at {low} of {all}");
     // The bar stayed, and the buttons of the player were not below it.
-    assert!(low > all.bottom / 2 && low < all.bottom - 30, "the bar did not stay above a maximised window");
+    assert!(low > all / 2 && low < all - 30, "the bar did not stay below a maximised window");
 }
 /// Says how far down its window went at last.
 fn goes(how: &str) -> i32 {
@@ -146,7 +139,11 @@ fn goes(how: &str) -> i32 {
         Command::new(exe).args(args).env("SMOOTH_HOME", &data).env("SMOOTH_TEST", "1").env("UKISHIMA_PLAY", play).env("UKISHIMA_STOP", "45").env("UKISHIMA_TUCK", how).spawn().unwrap()
     };
     let known = wins::pages();
-    let mut child = start(&["--try"], "https://music.youtube.com/watch?list=PLukishimadoesnotexist00");
+    if how == "wide" {
+        std::fs::write(data.join("config.toml"), "[bar]\nedge = \"bottom\"\nhide = \"maximized\"\n[general]\nreplace_taskbar = true\nwelcomed = true\n").unwrap();
+    }
+    let args: &[&str] = if how == "wide" { &[] } else { &["--try"] };
+    let mut child = start(args, "https://music.youtube.com/watch?list=PLukishimadoesnotexist00");
     let since = Instant::now();
     let up = || {
         let new = wins::pages().into_iter().filter(|h| !known.contains(h) && wins::visible(*h) && !wins::is_down(*h) && !wins::is_veiled(*h));

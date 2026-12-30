@@ -261,14 +261,6 @@ struct Rest {
     /// What it would go on with. Nobody is told, for whoever stopped the music wants to see nothing of it.
     track: Option<media::Track>,
 }
-/// A maximised window that ends at the bar for a while: on which screen, how it was before, and how often it was asked.
-#[derive(Clone, Copy)]
-struct Fitted {
-    h: isize,
-    m: isize,
-    was: (i32, i32, i32, i32),
-    tries: u8,
-}
 
 pub struct App {
     pub gfx: Rc<Gfx>,
@@ -318,8 +310,8 @@ pub struct App {
     pub looking: Option<(isize, Instant)>,
     /// The screen it was asked for on, where the bar stays meanwhile.
     pub seek: isize,
-    /// That window is maximised and was made to end at the bar.
-    fitted: Option<Fitted>,
+    /// The screen where that window is maximised, and the bar has its place kept free meanwhile.
+    fitted: Option<isize>,
     /// The music was stopped, but its window stays for a while, out of sight, so that the next playlist begins at once.
     /// How far the pill is with that.
     caught: u8,
@@ -2487,6 +2479,7 @@ impl App {
         let c = &self.st.cfg;
         wins::FOLLOW.store(matches!(c.bar.hide, Hide::Covered | Hide::Maximized), Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && (c.general.replace_taskbar || c.bar.edge == Edge::Top) && !self.run.trial;
+        self.fitted = None;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -2711,32 +2704,28 @@ impl App {
         let under = || !wins::maximised(h) && self.screens.iter().any(|s| s.m.id == m && wins::reaches(h, m, s.area(&self.st)));
         (fresh || ours && !under()).then_some(m)
     }
-    /// While the bar stays, a maximised window of YouTube Music ends at it, so that its buttons are not below. Later it gets
-    /// all of the screen back.
+    /// While the bar stays, a maximised window of YouTube Music ends at it, so that its buttons are not below. Edge keeps its
+    /// size whatever it is told, but it listens to Windows: the bar gets a place of its own for as long as that takes.
     fn fit(&mut self) {
         let hides = matches!(self.st.cfg.bar.hide, Hide::Covered | Hide::Maximized);
-        let kept = self.kept().filter(|_| hides && self.tucked.is_none());
-        let want = kept.zip(self.looking).map(|(m, l)| (m, l.0)).filter(|(_, h)| !wins::is_down(*h) && wins::maximised(*h) && wins::fullscreen(*h).is_none());
-        if let Some(Fitted { h, m, was, .. }) = self.fitted.filter(|f| want != Some((f.m, f.h))) {
-            self.fitted = None;
-            let going = self.tucked.is_some_and(|t| t.0 == h);
-            let there = wins::bounds(h).is_some_and(|b| util::monitor_at(b.0 + b.2 / 2, b.1 + b.3 / 2) == m);
-            if !going && there && !wins::is_down(h) && wins::maximised(h) {
-                wins::stretch(h, was);
-                self.after(Tick::Look, 120);
+        let kept = self.kept().filter(|_| hides);
+        let up = self.looking.is_some_and(|(h, _)| !wins::is_down(h) && wins::maximised(h) && wins::fullscreen(h).is_none());
+        // On its way into the pill it does not change any more.
+        let going = self.tucked.is_some() && self.fitted == kept;
+        let want = kept.filter(|_| self.greeting.is_none() && (going || up && self.tucked.is_none()));
+        if self.fitted == want {
+            return;
+        }
+        for s in &mut self.screens {
+            if Some(s.m.id) == want {
+                s.reserve(&self.st, true);
+            } else if Some(s.m.id) == self.fitted {
+                s.reserve(&self.st, false);
             }
         }
-        let Some((m, h)) = want else { return };
-        let Some(area) = self.screen(m).map(|s| s.area(&self.st)).filter(|a| wins::reaches(h, m, *a)) else { return };
-        let Some(now) = wins::bounds(h) else { return };
-        let (was, tries) = self.fitted.map_or((now, 0), |f| (f.was, f.tries));
-        // One that does not listen is left alone.
-        if tries < 3 {
-            self.fitted = Some(Fitted { h, m, was, tries: tries + 1 });
-            let (x, y, w, t) = now;
-            let to = if self.st.cfg.bar.edge == Edge::Bottom { (x, y, w, area.1 - y) } else { (x, area.3, w, y + t - area.3) };
-            wins::stretch(h, to);
-        }
+        self.fitted = want;
+        // Windows takes a moment to move the others.
+        self.after(Tick::Look, 300);
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {

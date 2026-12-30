@@ -797,10 +797,6 @@ pub fn place(h: isize, (x, y, w, t): (i32, i32, i32, i32)) {
         let _ = SetWindowPos(v, None, x, y, w, t, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
 }
-/// Give it another size without asking whether it is maximised: that it stays.
-pub fn stretch(h: isize, (x, y, w, t): (i32, i32, i32, i32)) {
-    let _ = unsafe { SetWindowPos(hwnd(h), None, x, y, w, t, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
-}
 pub fn hung(h: isize) -> bool {
     unsafe { IsHungAppWindow(hwnd(h)).as_bool() }
 }
