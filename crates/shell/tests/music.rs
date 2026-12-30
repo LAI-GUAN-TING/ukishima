@@ -57,6 +57,62 @@ fn no_window_comes_up_for_a_playlist() {
     assert!(longest < Duration::from_millis(200), "the window of YouTube Music came up");
 }
 
+/// A new version put next to the program takes its place when it is opened, and says hello.
+#[test]
+#[ignore]
+fn a_new_version_steps_in_and_says_hello() {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, Some(1 as _), SPIF_SENDCHANGE).unwrap();
+    }
+    let d = std::env::temp_dir().join(format!("ukishima-step-{}", std::process::id()));
+    std::fs::create_dir_all(d.join("data")).unwrap();
+    let (exe, old, new) = (d.join("ukishima.exe"), d.join("ukishima-old.exe"), d.join("ukishima-new.exe"));
+    std::fs::write(&old, "the one before that").unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_ukishima"), &exe).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_ukishima"), &new).unwrap();
+    // To tell them apart: Windows does not mind what comes after a program.
+    std::io::Write::write_all(&mut std::fs::OpenOptions::new().append(true).open(&new).unwrap(), b"new").unwrap();
+    let size = |p: &std::path::Path| std::fs::metadata(p).map_or(0, |m| m.len());
+    let (one, two) = (size(&exe), size(&new));
+    let command = |p: &std::path::Path, args: &[&str]| {
+        let mut c = Command::new(p);
+        c.args(args).env("SMOOTH_HOME", d.join("data")).env("SMOOTH_TEST", "1").env("UKISHIMA_GREET", "1");
+        c
+    };
+    // The first one is running.
+    let mut first = command(&exe, &["--start"]).spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(6));
+    assert!(first.try_wait().unwrap().is_none(), "the first one did not stay");
+    let middle = unsafe { (GetSystemMetrics(SM_CXSCREEN) / 2, GetSystemMetrics(SM_CYSCREEN)) };
+    let take = || wins::snap((middle.0 - 260, 0, 520, middle.1)).unwrap();
+    assert!(command(&new, &[]).status().unwrap().success());
+    let since = Instant::now();
+    let mut frames = vec![];
+    while since.elapsed() < Duration::from_secs(8) {
+        frames.push((since.elapsed().as_millis(), take()));
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    let files = (size(&exe), size(&old), new.exists());
+    command(&exe, &["--quit"]).status().unwrap();
+    let ended = first.wait().unwrap().success();
+    let last = &frames.last().unwrap().1.bgra;
+    // The part around the card, without the bar.
+    let part = 520 * 4 * (middle.1 as usize / 4)..520 * 4 * (middle.1 as usize * 2 / 3);
+    let other = |b: &[u8]| b[part.clone()].iter().zip(&last[part.clone()]).filter(|(a, b)| a.abs_diff(**b) > 24).count();
+    let seen: Vec<_> = frames.iter().map(|(t, p)| (*t, other(&p.bgra))).collect();
+    println!("{files:?} {seen:?}");
+    if let Some(dir) = std::env::var_os("UKISHIMA_FRAMES").map(|d| std::path::PathBuf::from(d).join("hello")) {
+        std::fs::create_dir_all(&dir).unwrap();
+        for ((t, p), _) in frames.iter().zip(&seen).filter(|(_, s)| s.1 > 400).step_by(2).take(30) {
+            smooth_platform::image::save_png(&dir.join(format!("{t:05}.png")), p).unwrap();
+        }
+    }
+    assert_eq!(files, (two, one, false));
+    assert!(ended, "the first one ended badly");
+    assert!(seen.iter().filter(|s| s.1 > 400).count() >= 8, "nobody saw it say hello");
+}
+
 /// Whoever puts the window away sees where it goes. Pictures of that are kept where `UKISHIMA_FRAMES` says.
 #[test]
 #[ignore]

@@ -10,6 +10,8 @@ use windows::Win32::System::Threading::*;
 
 /// What a program that has panicked ends with.
 pub const PANIC: u32 = 101;
+/// Set for a copy that comes back after a crash: nobody has asked for it just now.
+pub const BACK: &str = "UKISHIMA_BACK";
 
 fn spawn(how: &str, pid: u32) {
     if let Ok(exe) = std::env::current_exe() {
@@ -56,7 +58,7 @@ pub fn watch(pid: u32) {
     let (code, lived) = code;
     if (code == PANIC || code >= 0xC000_0000) && lived > 60 {
         if let Ok(exe) = std::env::current_exe() {
-            let _ = Command::new(exe).spawn();
+            let _ = Command::new(exe).env(BACK, "1").spawn();
         }
         return;
     }

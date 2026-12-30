@@ -31,6 +31,7 @@ use windows::Win32::UI::HiDpi::*;
 
 const HELP: &str = "ukishima [option]
   (nothing)     start, or open the settings of the running copy
+  --start       start, in place of a copy that is running
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
   --quit        end the running copy
   --restore     bring the Windows taskbar back
@@ -61,7 +62,13 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
-        "" | "--try" => run(first == "--try"),
+        "" | "--start" if update::beside() => end(update::step_in().map_err(install::wrong)),
+        "--start" => {
+            update::quit();
+            run(false, true);
+        }
+        "" => run(false, by_hand()),
+        "--try" => run(true, false),
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");
@@ -72,12 +79,8 @@ fn main() {
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => taskbar::restore(),
-        "--quit" => {
-            // Come back only when it is gone, so that whatever follows can start a new one.
-            if let Some(pid) = win::call(win::Call::Quit) {
-                guard::ended(pid, Duration::from_secs(10));
-            }
-        }
+        // Comes back only when it is gone, so that whatever follows can start a new one.
+        "--quit" => update::quit(),
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
         "--claude-statusline" => install::claude_line(),
@@ -90,7 +93,12 @@ fn main() {
     }
 }
 
-fn run(trial: bool) {
+/// Neither together with Windows nor after a crash.
+fn by_hand() -> bool {
+    std::env::var_os(guard::BACK).is_none() && util::desktop_age().is_some_and(|s| s > 180)
+}
+
+fn run(trial: bool, greet: bool) {
     let since = Instant::now();
     while !guard::alone() {
         // The other copy may be about to end. Then this one takes its place.
@@ -113,6 +121,7 @@ fn run(trial: bool) {
         tuck: var("SMOOTH_TEST").is_some() && var("UKISHIMA_TUCK").is_some(),
         wide: var("UKISHIMA_TUCK").is_some_and(|v| v == "wide"),
         hands_off: var("SMOOTH_TEST").is_some(),
+        greet: if var("SMOOTH_TEST").is_some() { var("UKISHIMA_GREET").is_some() } else { greet },
         screens,
     };
     if !trial {

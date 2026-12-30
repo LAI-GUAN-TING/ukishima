@@ -194,6 +194,39 @@ pub fn fly(gfx: &Rc<Gfx>, b: &Bitmap, k: f32, from: Rect, to: Rect, radius: f32,
     Ok(v)
 }
 
+/// A card that comes up at `from`, stays long enough to be read and then flies to `to`, where it is gone. Those who like it
+/// `calm` see it come and go in its place.
+pub fn greet(gfx: &Rc<Gfx>, k: f32, from: Rect, to: Rect, calm: bool, time: Duration, draw: impl Fn(&mut Painter)) -> Result<ContainerVisual> {
+    let c = &gfx.compositor;
+    let v = afloat(gfx, from.w, from.h, k, draw)?;
+    let ease = |a: (f32, f32), b: (f32, f32)| c.CreateCubicBezierEasingFunction(Vector2 { X: a.0, Y: a.1 }, Vector2 { X: b.0, Y: b.1 });
+    let (pop, side, down) = (ease((0.2, 0.9), (0.3, 1.0))?, ease((0.5, 0.0), (0.3, 1.0))?, ease((0.6, -0.12), (0.45, 1.0))?);
+    // Here it is, and from here on it goes.
+    let (here, off) = (0.16, 0.74);
+    let run = |name: &HSTRING, keys: &[(f32, f32, &CubicBezierEasingFunction)]| -> Result<()> {
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        for (t, x, e) in keys {
+            a.InsertKeyFrameWithEasingFunction(*t, *x, *e)?;
+        }
+        a.SetDuration(span(time))?;
+        v.StartAnimation(name, &a)
+    };
+    v.SetOffset(Vector3 { X: from.x, Y: from.y, Z: 0.0 })?;
+    if calm {
+        run(h!("Opacity"), &[(0.0, 0.0, &pop), (here, 1.0, &pop), (0.88, 1.0, &pop), (1.0, 0.0, &pop)])?;
+        return Ok(v);
+    }
+    let small = to.w / from.w.max(1.0);
+    let (x, y) = (from.x + from.w * 0.06, from.y + from.h * 0.06);
+    run(h!("Offset.X"), &[(0.0, x, &pop), (here, from.x, &pop), (off, from.x, &pop), (1.0, to.x, &side)])?;
+    run(h!("Offset.Y"), &[(0.0, y, &pop), (here, from.y, &pop), (off, from.y, &pop), (1.0, to.y, &down)])?;
+    for name in [h!("Scale.X"), h!("Scale.Y")] {
+        run(name, &[(0.0, 0.88, &pop), (here, 1.0, &pop), (off, 1.0, &pop), (1.0, small, &side)])?;
+    }
+    run(h!("Opacity"), &[(0.0, 0.0, &pop), (here * 0.7, 1.0, &pop), (0.95, 1.0, &pop), (1.0, 0.0, &pop)])?;
+    Ok(v)
+}
+
 /// What has flown somewhere goes into it at the very end.
 pub fn dissolve(v: &ContainerVisual, time: Duration) -> Result<()> {
     let a = v.Compositor()?.CreateScalarKeyFrameAnimation()?;

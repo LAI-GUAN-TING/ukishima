@@ -202,6 +202,32 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
     let _ = start();
 }
 
+/// A new version that was put next to the program by hand, under this name, takes its place when it is started.
+const BESIDE: &str = "ukishima-new.exe";
+
+pub fn beside() -> bool {
+    exe().file_name().is_some_and(|n| n.eq_ignore_ascii_case(BESIDE))
+}
+/// End the copy that is running, and wait until it is gone.
+pub fn quit() {
+    if let Some(pid) = win::call(win::Call::Quit) {
+        guard::ended(pid, Duration::from_secs(10));
+    }
+}
+/// `ukishima.exe` becomes `ukishima-old.exe`, and this program `ukishima.exe`. Then that one is started.
+pub fn step_in() -> Result<(), String> {
+    let me = exe();
+    let (exe, old) = (me.with_file_name("ukishima.exe"), me.with_file_name("ukishima-old.exe"));
+    quit();
+    let no = |e: std::io::Error| format!("{} {e}", tr("Ukishima cannot change its own file:"));
+    if exe.exists() {
+        make_room(&old, Duration::from_secs(8));
+        rename(&exe, &old).map_err(no)?;
+    }
+    rename(&me, &exe).inspect_err(|_| put_back(&old, &exe)).map_err(no)?;
+    Command::new(&exe).arg("--start").creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn().map(drop).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

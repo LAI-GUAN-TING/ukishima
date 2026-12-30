@@ -56,7 +56,7 @@
 需要 x64 的 Windows 11。
 
 1. 下載 [`Ukishima.zip`](https://github.com/LAI-GUAN-TING/ukishima/releases/latest)，解壓縮到一個**之後不會搬動**的資料夾。
-2. 執行 `start.bat`。程式沒有 Windows 認得的簽章，可能會顯示「Windows 已保護您的電腦」；確定檔案是從這裡下載的，再按「其他資訊」→「仍要執行」。
+2. 打開 `ukishima.exe`。程式沒有 Windows 認得的簽章，可能會顯示「Windows 已保護您的電腦」；確定檔案是從這裡下載的，再按「其他資訊」→「仍要執行」。
 3. 按「一次設定好」，或按「我自己選」逐項決定。
 
 第一次放歌：用 Edge 登入 [YouTube Music](https://music.youtube.com)，再按工具列上的 ♪。
@@ -91,7 +91,7 @@
 
 有新版時膠囊會通知，按「立即更新」就好，設定和正在跑的計時器會保留。新版開不起來會自動換回舊版。檢查新版可以在設定 → 關於關掉。做法見 [SAFE.md](SAFE.md#更新怎麼確認是真的)。
 
-1.2 以前的版本要手動更新一次：執行 `restore.bat` 關閉，用新檔案覆蓋舊的，再執行 `start.bat`。
+1.2 以前的版本要手動更新一次：執行 `restore.bat` 關閉，用新檔案覆蓋舊的，再打開 `ukishima.exe`。
 </details>
 
 <details>
@@ -99,7 +99,7 @@
 
 - 暫時關掉，回到原本的工作列：`restore.bat`。
 - 移除：`uninstall.bat`，它會問你要不要連設定一起刪，之後刪掉整個資料夾。擴充功能到 `edge://extensions` 移除。
-- 工具列不見了：再執行一次 `start.bat`。
+- 工具列不見了：執行 `start.bat`，它會關掉重開。
 - 找不到某個設定：設定左上角可以搜尋。設定存在 `%LOCALAPPDATA%\Ukishima`。
 - 回報問題：設定 → 關於 →「回報問題」，或直接到 [Issues](https://github.com/LAI-GUAN-TING/ukishima/issues)，中英文都可以。
 </details>
@@ -133,7 +133,7 @@ cargo build --release -p smooth-shell
 - **Handy.** Text out of pictures, an encrypted clipboard history, calendar reminders, graphics card, virtual desktops.
 - **Private.** A fixed list of addresses, no telemetry, signed updates that only come when you press the button.
 
-**Install.** Get `Ukishima.zip` from [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases/latest), unpack it into a folder that stays where it is, and run `start.bat`. Windows may warn, as it does not know the publisher. "Set it all up" replaces the taskbar, takes the Windows key, Alt+Tab, Win+V and the volume keys, reads the clipboard and notifications (they stay on this PC), asks lrclib.net for lyrics, and starts with Windows. With "Let me choose" all of that stays off. Either way it asks GitHub once a day for the newest version number, which can be turned off.
+**Install.** Get `Ukishima.zip` from [Releases](https://github.com/LAI-GUAN-TING/ukishima/releases/latest), unpack it into a folder that stays where it is, and open `ukishima.exe`. Windows may warn, as it does not know the publisher. "Set it all up" replaces the taskbar, takes the Windows key, Alt+Tab, Win+V and the volume keys, reads the clipboard and notifications (they stay on this PC), asks lrclib.net for lyrics, and starts with Windows. With "Let me choose" all of that stays off. Either way it asks GitHub once a day for the newest version number, which can be turned off.
 
 **Music.** Sign in to [YouTube Music](https://music.youtube.com) in Edge, best installed as an app, then press ♪. The optional [Edge extension](https://microsoftedge.microsoft.com/addons/detail/emhignkaafkefcaelbmkhbdpkoplhdff) changes playlists in the window that is already open; turn it on under Settings → Home panel, too.
 

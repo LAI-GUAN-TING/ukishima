@@ -15,6 +15,7 @@ New
 
 Better
 
+- Opening `ukishima.exe` is all it takes to start. It says hello on a card that flies into the pill, and no black window is needed.
 - Windows shrink into their icon on the bar, and the window of YouTube Music flies into the pill, which gives way a little.
 - Looking for a song in the window of YouTube Music keeps the bar in sight, also next to maximised windows, until the song is picked and the
   window has flown into the pill.

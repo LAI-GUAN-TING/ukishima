@@ -176,6 +176,8 @@ pub struct Overlay {
     shot_flight: Option<ContainerVisual>,
     /// A window on its way into the pill.
     window_flight: Option<ContainerVisual>,
+    /// The card that says hello.
+    hello: Option<ContainerVisual>,
     /// What is being dragged out of the stash.
     held: Option<Held>,
     region: Vec<(i32, i32, i32, i32, i32)>,
@@ -243,6 +245,7 @@ impl Overlay {
             fading_drags: vec![],
             shot_flight: None,
             window_flight: None,
+            hello: None,
             held: None,
             region: vec![],
             side: Side::Here,
@@ -920,6 +923,24 @@ impl Overlay {
     }
     pub fn end_window_flight(&mut self) {
         if let Some(v) = self.window_flight.take() {
+            let _ = self.panels.Children().and_then(|c| c.Remove(&v));
+        }
+    }
+    /// Say hello in the middle of the screen, on the way into the pill. Says how long that takes.
+    pub fn greet(&mut self, st: &State, motion: Motion) -> Option<Duration> {
+        let (time, k) = (motion.greeting(), self.scale);
+        let pill = px(self.island(Island::Pill)?, k);
+        let (w, h) = (views::welcome::HELLO.0 * k, views::welcome::HELLO.1 * k);
+        let from = rect(((self.m.w as f32 - w) / 2.0).round(), ((self.m.h as f32 - h) * 0.45).round(), w, h);
+        let small = (pill.h * 0.7 / h).min(pill.w * 0.8 / w);
+        let v = smooth_compose::play::greet(&self.gfx, k, from, pill.center(w * small, h * small), motion.flight().is_zero(), time, |p| views::welcome::hello(p, &st.pal)).ok()?;
+        self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
+        self.hello = Some(v);
+        self.raise();
+        Some(time)
+    }
+    pub fn end_hello(&mut self) {
+        if let Some(v) = self.hello.take() {
             let _ = self.panels.Children().and_then(|c| c.Remove(&v));
         }
     }

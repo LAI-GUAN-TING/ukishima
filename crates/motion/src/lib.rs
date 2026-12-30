@@ -233,6 +233,14 @@ impl Motion {
             self.time(560.0)
         }
     }
+    /// The card that says hello, from beginning to end. Without movement it only comes and goes.
+    pub fn greeting(&self) -> Duration {
+        if self.flight().is_zero() {
+            Duration::from_millis(1500)
+        } else {
+            Duration::from_millis(1650) + self.flight()
+        }
+    }
     /// Hover and press feedback drawn by the app itself.
     pub fn feedback(&self) -> Option<Spring> {
         self.spring(32.0, 1.0)

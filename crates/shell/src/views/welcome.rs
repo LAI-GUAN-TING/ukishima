@@ -1,12 +1,26 @@
 //! The first run: one press for everything, or two short questions. Then what needs something from the user, all of it optional.
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::{Align, Painter};
+use smooth_core::color::Palette;
 use smooth_core::config::{Edge, Theme};
 use smooth_core::i18n::{ours, tr};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
 pub const SIZE: (f32, f32) = (520.0, 440.0);
+/// The card that says hello when the program is started by hand.
+pub const HELLO: (f32, f32) = (300.0, 104.0);
+
+pub fn hello(p: &Painter, c: &Palette) {
+    let a = p.area();
+    p.fill(a, 26.0, c.solid);
+    p.stroke(a, 26.0, 1.0, c.rim);
+    drops(p, c, rect(28.0, a.cy() - 24.0, 48.0, 48.0));
+    let x = 98.0;
+    p.text(smooth_core::APP, rect(x, 23.0, a.w - x - 20.0, 34.0), Ui::style(25.0, 600, c.text, Align::Left));
+    p.text(ours("Welcome", "歡迎使用浮島", "欢迎使用浮岛"), rect(x, 57.0, a.w - x - 20.0, 22.0), Ui::style(14.0, 400, c.dim, Align::Left));
+}
 
 pub fn draw(ui: &mut Ui, step: u8) {
     let (st, c) = (ui.st, ui.c);
@@ -177,9 +191,11 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, sub: &str) {
 }
 /// The mark of the app: four drops around a point.
 pub fn mark(ui: &Ui, r: Rect) {
-    let c = ui.c;
+    drops(ui.p, &ui.c, r);
+}
+fn drops(p: &Painter, c: &Palette, r: Rect) {
     let (s, gap) = (r.w * 0.46, r.w * 0.08);
     for (i, col) in [c.accent, c.accent.mix(c.text, 0.55), c.accent.mix(c.text, 0.55), c.accent].into_iter().enumerate() {
-        ui.p.fill(rect(r.x + (i % 2) as f32 * (s + gap), r.y + (i / 2) as f32 * (s + gap), s, s), s * 0.38, col);
+        p.fill(rect(r.x + (i % 2) as f32 * (s + gap), r.y + (i / 2) as f32 * (s + gap), s, s), s * 0.38, col);
     }
 }

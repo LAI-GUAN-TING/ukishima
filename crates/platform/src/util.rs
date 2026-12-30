@@ -48,6 +48,20 @@ pub fn data_dir() -> PathBuf {
 pub fn started() -> i64 {
     now() - (unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 1000) as i64
 }
+/// For how many seconds the desktop has been there. What starts with Windows starts soon after it.
+pub fn desktop_age() -> Option<i64> {
+    let (mut pid, mut born) = (0, [FILETIME::default(); 4]);
+    unsafe {
+        GetWindowThreadProcessId(GetShellWindow(), Some(&mut pid));
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let [a, b, c, d] = &mut born;
+        let ok = GetProcessTimes(p, a, b, c, d);
+        let _ = CloseHandle(p);
+        ok.ok()?;
+    }
+    let t = (born[0].dwHighDateTime as i64) << 32 | born[0].dwLowDateTime as i64;
+    Some(now() - (t / 10_000_000 - 11_644_473_600))
+}
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }

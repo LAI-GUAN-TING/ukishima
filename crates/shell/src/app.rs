@@ -84,6 +84,10 @@ pub enum Tick {
     Tuck,
     /// The window of YouTube Music has arrived in the pill.
     Caught,
+    /// Say hello.
+    Greet,
+    /// That is done.
+    Greeted,
     /// How full are the batteries of what is connected by Bluetooth?
     Batteries,
     /// A song was picked in its window, which can go down now.
@@ -183,6 +187,8 @@ pub struct Run {
     pub wide: bool,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
+    /// Somebody started it and is waiting for it, so it says hello.
+    pub greet: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
 }
@@ -319,6 +325,8 @@ pub struct App {
     caught: u8,
     /// The window that is being put away, and whether it is gone already.
     tucked: Option<(isize, bool)>,
+    /// The screen on which it says hello.
+    greeting: Option<isize>,
     /// The screen on which that happens.
     nest: isize,
     /// The sound to work by began with a focus session and ends with it.
@@ -494,6 +502,7 @@ impl App {
             focus_plays: false,
             caught: 0,
             tucked: None,
+            greeting: None,
             nest: 0,
             closing: vec![],
             sang: (None, None),
@@ -562,9 +571,8 @@ impl App {
             a.at(t, now);
         }
         a.arrived();
-        if !a.st.cfg.general.welcomed && !a.run.hands_off {
-            a.open(What::Welcome(0), None, None);
-        }
+        // The bar comes first, and the taskbar of Windows has gone by then.
+        a.after(Tick::Greet, if a.run.greet { 450 } else { 0 });
         Ok(a)
     }
 
@@ -986,6 +994,31 @@ impl App {
                 }
                 None => {}
             },
+            Tick::Greet => {
+                let m = self.st.main;
+                let free = self.run.greet && self.visible && !self.game && !self.covered.contains(&m);
+                let time = self.screens.iter_mut().find(|s| free && s.m.id == m).and_then(|s| s.greet(&self.st, self.motion));
+                if time.is_some() {
+                    self.greeting = Some(m);
+                    self.aside();
+                }
+                self.later(Tick::Greeted, time.map_or(0, |t| t.as_millis() as u64));
+            }
+            Tick::Greeted => {
+                if self.greeting.take().is_some() {
+                    for s in &mut self.screens {
+                        s.end_hello();
+                        if !self.motion.flight().is_zero() {
+                            s.land(Island::Pill, self.motion);
+                        }
+                    }
+                    // The bar may have stayed for it.
+                    self.after(Tick::Look, 500);
+                }
+                if !self.st.cfg.general.welcomed && !self.run.hands_off && self.panel().is_none() {
+                    self.open(What::Welcome(0), None, None);
+                }
+            }
             Tick::Caught => {
                 self.caught += 1;
                 let down = self.caught == 1;
@@ -2655,6 +2688,9 @@ impl App {
     /// The screen where the bar stays although a window reaches it: from asking for the window of YouTube Music until a song
     /// is picked and the picture of the window has arrived in the pill. Whoever turns to something else ends that as well.
     fn kept(&self) -> Option<isize> {
+        if self.greeting.is_some() {
+            return self.greeting;
+        }
         if self.tucked.is_some() {
             return Some(self.nest);
         }
