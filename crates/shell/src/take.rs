@@ -94,7 +94,10 @@ fn watch(link: &Link) {
 unsafe fn drag(load: &Load) -> Result<bool> {
     unsafe {
         let data = match load {
-            Load::Files(f) => files(f)?,
+            Load::Files(f) => {
+                f.iter().for_each(|f| smooth_platform::vault::lend(f));
+                files(f)?
+            }
             Load::Text(t) => text(t)?,
         };
         let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };

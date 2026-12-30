@@ -146,7 +146,8 @@ pub fn draw(ui: &mut Ui) {
     let rows = rows(st, on);
     if rows > 0 {
         let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
-        ui.out.body = Some((a, rows as f32 * row_height(on) + extra));
+        let all = if on == Tab::Todo { st.todos.iter().map(|t| todo_height(ui, &t.text, a.w)).sum() } else { rows as f32 * row_height(on) };
+        ui.out.body = Some((a, all + extra));
         return;
     }
     match on {
@@ -527,6 +528,11 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Day | Tab::Clock | Tab::Shut => 0,
     }
 }
+/// What is to be done is written out, in as many lines as it takes. Between the box and the button there is this much less room.
+const BESIDE: f32 = 8.0 + 20.0 + 10.0 + 30.0 + 4.0;
+fn todo_height(ui: &Ui, text: &str, w: f32) -> f32 {
+    (ui.p.height(text, 13.0, 400, w - BESIDE).ceil() + 18.0).max(row_height(Tab::Todo))
+}
 fn row_height(t: Tab) -> f32 {
     match t {
         Tab::Stash => 46.0,
@@ -591,6 +597,7 @@ pub fn body(ui: &mut Ui) {
         }
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
+                let h = todo_height(ui, &t.text, a.w);
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let s = ui.spot(hit, &t.text, 10.0, Act::TodoDone(i));
@@ -605,7 +612,13 @@ pub fn body(ui: &mut Ui) {
                 }
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
-                ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
+                r.cut_right(4.0);
+                let col = if t.done { c.faint } else { c.text };
+                if h > row_height(Tab::Todo) {
+                    ui.para(&t.text, r.center(r.w, h - 18.0), 13.0, col);
+                } else {
+                    ui.text(&t.text, r, 13.0, 400, col);
+                }
             }
         }
         Tab::Notes => {

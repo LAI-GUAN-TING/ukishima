@@ -109,7 +109,7 @@ fn run(trial: bool) {
     let how = app::Run {
         trial,
         play: var("SMOOTH_TEST").and_then(|_| smooth_core::songs::Song::parse(&var("UKISHIMA_PLAY")?)),
-        stop: var("SMOOTH_TEST").and_then(|_| var("UKISHIMA_STOP")?.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))),
+        stop: var("SMOOTH_TEST").and_then(|_| var("UKISHIMA_STOP")?.parse().ok()),
         hands_off: var("SMOOTH_TEST").is_some(),
         screens,
     };

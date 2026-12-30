@@ -163,8 +163,8 @@ pub struct Run {
     pub trial: bool,
     /// Tests have no hands to pick a playlist with.
     pub play: Option<Song>,
-    /// Nor to stop it: after so many seconds, and then it rests for so long.
-    pub stop: Option<(u64, u64)>,
+    /// Nor to stop it: after so many seconds.
+    pub stop: Option<u64>,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
@@ -239,8 +239,6 @@ struct Rest {
     /// What it would go on with. Nobody is told, for whoever stopped the music wants to see nothing of it.
     track: Option<media::Track>,
 }
-/// So long nobody has to need it before it is closed.
-const REST: Duration = Duration::from_secs(600);
 
 pub struct App {
     pub gfx: Rc<Gfx>,
@@ -672,6 +670,7 @@ impl App {
         }
         self.check_focus();
         self.demand();
+        self.aim();
         crate::uia::publish(self);
     }
 
@@ -806,6 +805,7 @@ impl App {
             Tick::Rest => self.rested(),
             Tick::Tidy => {
                 if let Some((h, _)) = self.looking.take().filter(|l| wins::exists(l.0) && !wins::is_down(l.0)) {
+                    self.aim();
                     wins::minimize(h);
                 }
             }
@@ -1099,6 +1099,21 @@ impl App {
         }
         still
     }
+    /// Tell Windows where the icons of the windows are, so that they go there when they are minimised. YouTube Music goes into
+    /// the pill, where its song is.
+    fn aim(&self) {
+        let ours = self.st.cfg.general.replace_taskbar && !self.run.trial && self.visible && !self.game;
+        let at = |w: &wins::Win| {
+            let monitor = if self.st.cfg.bar.all_screens { w.monitor } else { self.st.main };
+            let s = self.screens.iter().find(|s| s.m.id == monitor)?;
+            let place = match self.st.owner.get(&w.hwnd) {
+                Some(id) => s.icon(id)?,
+                None => is_ytm(&w.title).then(|| s.pill())??,
+            };
+            Some((w.hwnd, place))
+        };
+        win::aim(self.st.wins.iter().filter(|_| ours).filter_map(at).collect());
+    }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
@@ -1356,8 +1371,8 @@ impl App {
     pub fn closes(&self, h: isize) -> bool {
         self.closing.iter().any(|c| c.0 == h && c.1.elapsed() < Duration::from_secs(5))
     }
-    /// Silence, and nothing of YouTube Music is left to see. It is closed when nobody has needed it for a while; without its
-    /// icon on the bar nobody else would do that.
+    /// Silence, and nothing of YouTube Music is left to see. It stays there, so that the next
+    /// playlist begins at once, until this program ends.
     pub fn stop_music(&mut self) {
         let _ = self.to.media.send(media::Cmd::Pause);
         let st = &mut self.st;
@@ -1444,23 +1459,13 @@ impl App {
     }
     fn rested(&mut self) {
         let Some(r) = &self.rest else {
-            if let Some((after @ 1.., _)) = &mut self.run.stop {
-                *after = 0;
+            if self.run.stop.take().is_some() {
                 self.stop_music();
             }
             return;
         };
         if r.track.as_ref().is_some_and(|t| t.playing) && r.since.elapsed() < Duration::from_secs(5) {
             let _ = self.to.media.send(media::Cmd::Pause);
-        }
-        let left = self.run.stop.map_or(REST, |s| Duration::from_secs(s.1)).saturating_sub(r.since.elapsed());
-        if !left.is_zero() {
-            return self.after(Tick::Rest, left.as_millis() as u64 + 10);
-        }
-        let h = r.window;
-        self.rest = None;
-        if wins::exists(h) && wins::is_down(h) {
-            self.close_music(vec![h]);
         }
     }
     fn close_music(&mut self, mut go: Vec<isize>) {
@@ -1928,7 +1933,7 @@ impl App {
                 self.refresh_search();
                 if let Some(s) = self.run.play.take() {
                     self.play_song(s);
-                    if let Some((after, _)) = self.run.stop {
+                    if let Some(after) = self.run.stop {
                         self.later(Tick::Rest, after * 1000);
                     }
                 }

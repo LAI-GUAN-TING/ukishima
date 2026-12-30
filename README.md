@@ -16,7 +16,7 @@
 完整清單和理由在 [SAFE.md](SAFE.md)。
 
 **音樂**
-- 選歌面板：點一下就播放你在 YouTube Music 的歌單和個人合輯，不會跳出視窗。按 ■ 停止音樂；YouTube Music 先留在背景，讓下一個歌單馬上開始，10 分鐘沒用才關閉。
+- 選歌面板：點一下就播放你在 YouTube Music 的歌單和個人合輯，不會跳出視窗。按 ■ 停止音樂；YouTube Music 留在背景，讓下一個歌單馬上開始，結束 Ukishima 時才關閉。
 - 工具列和面板顯示同步歌詞（[lrclib.net](https://lrclib.net)，預設關）。
 - 只認音樂：Netflix 和一般 YouTube 影片不會跑進來。
 - 睡眠定時，最後一分鐘漸漸小聲。

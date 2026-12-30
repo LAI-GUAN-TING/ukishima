@@ -692,6 +692,17 @@ impl Overlay {
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
+    /// Where the icon of an app rests, in pixels of the desktop.
+    pub fn icon(&self, id: &str) -> Option<[i16; 4]> {
+        let bar = self.surface(Slot::Bar(Island::Apps)).filter(|_| self.side.shows(Island::Apps))?;
+        let r = bar.page.out.sprites.iter().find(|s| s.key == id)?.r.offset(bar.rect.x, bar.rect.y);
+        pixels(r, self.scale, (self.m.x, self.m.y))
+    }
+    /// The middle of the pill, about as large as an icon.
+    pub fn pill(&self) -> Option<[i16; 4]> {
+        let r = self.island(Island::Pill).filter(|_| self.side.shows(Island::Pill))?;
+        pixels(r.center(r.h, r.h), self.scale, (self.m.x, self.m.y))
+    }
 
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
     pub fn magnify(&self, x: Option<f32>, motion: Motion) {
@@ -965,9 +976,22 @@ fn plan_thumbs(list: &[(isize, Rect)], shown: bool, pending_at: Option<Instant>,
     ThumbPlan::Wait(now + delay)
 }
 
+/// A place on a screen as pixels of the desktop, the short numbers Windows wants for it.
+fn pixels(r: Rect, scale: f32, (x, y): (i32, i32)) -> Option<[i16; 4]> {
+    let at = |from: i32, v: f32| i16::try_from(from + (v * scale).round() as i32).ok();
+    Some([at(x, r.x)?, at(y, r.y)?, at(x, r.right())?, at(y, r.bottom())?])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_icon_has_a_place_on_the_desktop() {
+        let icon = rect(300.0, 20.0, 24.0, 24.0);
+        assert_eq!(pixels(icon, 1.25, (-1920, 120)), Some([-1545, 145, -1515, 175]));
+        assert_eq!(pixels(icon, 1.5, (0, -1080)), Some([450, -1050, 486, -1014]));
+        assert_eq!(pixels(icon, 1.0, (32700, 0)), None, "never at the other end of the desktop");
+    }
     #[test]
     fn refreshes_do_not_starve_pending_window_previews() {
         let t0 = Instant::now();

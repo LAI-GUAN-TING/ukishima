@@ -736,7 +736,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         st.stash.push(k, utc - t, None);
     }
     st.stash.items[1].pinned = true;
-    st.todos = [("寄出報告", false), ("幫植物澆水", false), ("訂車票", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
+    st.todos = [("寄出報告", false), ("整理週會的重點：把三個方案的優缺點列成表格，附上預估時間，星期五以前寄給大家看過再決定", false), ("幫植物澆水", false), ("訂車票", true)]
+        .iter()
+        .map(|t| Todo { text: t.0.into(), done: t.1, day })
+        .collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
     st.events = vec![ev("設計討論", "小會議室", 0, 990, 45), ev("和小安吃晚餐", "", 0, 1140, 90), ev("看牙醫", "", 2, 600, 30), ev("發布新版", "", 4, 540, 60)];
     st.own = vec![OwnEvent { title: "打電話回家".into(), start: day.at(17 * 60 + 30) }];

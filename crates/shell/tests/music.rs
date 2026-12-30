@@ -12,7 +12,7 @@ fn no_window_comes_up_for_a_playlist() {
     let exe = env!("CARGO_BIN_EXE_ukishima");
     let data = std::env::temp_dir().join(format!("ukishima-music-{}", std::process::id()));
     std::fs::create_dir_all(&data).unwrap();
-    let start = |args: &[&str], play: &str| Command::new(exe).args(args).env("SMOOTH_HOME", &data).env("SMOOTH_TEST", "1").env("UKISHIMA_PLAY", play).env("UKISHIMA_STOP", "60,15").spawn().unwrap();
+    let start = |args: &[&str], play: &str| Command::new(exe).args(args).env("SMOOTH_HOME", &data).env("SMOOTH_TEST", "1").env("UKISHIMA_PLAY", play).env("UKISHIMA_STOP", "60").spawn().unwrap();
     let known = wins::pages();
     // A playlist that does not exist, so that nothing can play and every way out is taken.
     let mut child = start(&["--try"], "https://music.youtube.com/watch?list=PLukishimadoesnotexist00");
@@ -22,7 +22,7 @@ fn no_window_comes_up_for_a_playlist() {
     while since.elapsed() < Duration::from_secs(90) {
         let pages = || wins::pages().into_iter().filter(|h| !known.contains(h) && wins::visible(*h) && wins::title(*h).contains("YouTube Music"));
         came.extend(pages());
-        if (66..70).contains(&since.elapsed().as_secs()) {
+        if since.elapsed().as_secs() >= 66 {
             rested = pages().any(wins::is_down);
         }
         let up = pages().find(|h| !wins::is_down(*h) && !wins::is_veiled(*h) && wins::bounds(*h).is_some_and(|b| b.2 > 60 && !wins::in_corner(b)));
@@ -39,13 +39,17 @@ fn no_window_comes_up_for_a_playlist() {
         }
         std::thread::sleep(Duration::from_millis(2));
     }
-    // Stopped after a minute, it is still there for a while, and then it is closed.
+    // Stopped after a minute, it stays, and is closed only when the program ends.
     assert!(rested, "it did not stay for the next playlist");
-    let left: Vec<_> = came.iter().filter(|h| wins::exists(**h)).map(|h| (wins::is_down(*h), wins::is_veiled(*h))).collect();
-    println!("{} windows came, longest in sight {longest:?}, left (down, unseen): {left:?}", came.len());
     start(&["--quit"], "").wait().unwrap();
     let _ = child.wait();
+    let end = Instant::now();
+    while end.elapsed() < Duration::from_secs(8) && came.iter().any(|h| wins::exists(*h)) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let left: Vec<_> = came.iter().filter(|h| wins::exists(**h)).map(|h| (wins::is_down(*h), wins::is_veiled(*h))).collect();
+    println!("{} windows came, longest in sight {longest:?}, left (down, unseen): {left:?}", came.len());
     came.into_iter().filter(|h| wins::exists(*h)).for_each(wins::close);
-    assert!(left.is_empty(), "it was not closed after its rest");
+    assert!(left.is_empty(), "it was not closed when the program ended");
     assert!(longest < Duration::from_millis(200), "the window of YouTube Music came up");
 }

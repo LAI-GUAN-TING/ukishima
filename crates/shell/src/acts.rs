@@ -356,6 +356,7 @@ impl App {
             Act::Phone(files) => {
                 self.close(false);
                 let Some(a) = self.st.apps.iter().find(|a| a.name == "LocalSend").cloned() else { return };
+                files.iter().for_each(|f| smooth_platform::vault::lend(f));
                 if a.target.to_lowercase().ends_with(".exe") {
                     self.expect();
                     // A name of a file cannot have a quotation mark in it.
@@ -455,13 +456,17 @@ impl App {
                         // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
                     }
+                    smooth_platform::vault::lend(&u);
                     util::open(&u);
                 });
             }
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
-                util::thread("open", move || util::reveal(&p));
+                util::thread("open", move || {
+                    smooth_platform::vault::lend(&p);
+                    util::reveal(&p)
+                });
             }
             Act::Copy(t) => {
                 if self.copy(&t) {

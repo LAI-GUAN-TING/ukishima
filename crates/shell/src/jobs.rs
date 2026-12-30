@@ -184,10 +184,8 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
             std::fs::create_dir_all(&own).ok()?;
             let what = if shot { tr("Screenshot") } else { tr("Picture") };
             let path = own.join(format!("{what} {}.png", date::stamp(os::util::local_now())));
-            match png {
-                Some(b) => smooth_core::store::write_atomic(&path, b).ok()?,
-                None => os::image::save_png(&path, p).ok()?,
-            }
+            let png = png.map_or_else(|| os::image::png(p).ok(), |b| Some(b.to_vec()))?;
+            smooth_core::store::write_atomic(&path, &os::vault::seal(png)).ok()?;
             path
         }
     };
