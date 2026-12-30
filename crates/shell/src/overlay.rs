@@ -174,6 +174,8 @@ pub struct Overlay {
     fading_drags: Vec<(ContainerVisual, Instant)>,
     /// Only one screenshot can own the pill. Fading clipboard drags are independent.
     shot_flight: Option<ContainerVisual>,
+    /// A window on its way into the pill.
+    window_flight: Option<ContainerVisual>,
     /// What is being dragged out of the stash.
     held: Option<Held>,
     region: Vec<(i32, i32, i32, i32, i32)>,
@@ -240,6 +242,7 @@ impl Overlay {
             leaving: vec![],
             fading_drags: vec![],
             shot_flight: None,
+            window_flight: None,
             held: None,
             region: vec![],
             side: Side::Here,
@@ -914,6 +917,28 @@ impl Overlay {
         let Some(v) = self.shot_flight.take() else { return false };
         let _ = self.panels.Children().and_then(|c| c.Remove(&v));
         true
+    }
+    pub fn end_window_flight(&mut self) {
+        if let Some(v) = self.window_flight.take() {
+            let _ = self.panels.Children().and_then(|c| c.Remove(&v));
+        }
+    }
+    /// The picture of a window shrinks into the pill, from where the window is. Says how long that takes; `None` if it cannot go.
+    pub fn swallow(&mut self, motion: Motion, b: &Bitmap, (x, y, w, h): (i32, i32, i32, i32)) -> Option<Duration> {
+        let (time, k) = (motion.flight(), self.scale);
+        let pill = self.surface(Slot::Bar(Island::Pill)).filter(|s| !time.is_zero() && self.side.shows(Island::Pill) && matches!(s.what, What::Island(_)))?.rect;
+        let pill = px(pill, k);
+        let from = rect((x - self.m.x) as f32, (y - self.m.y) as f32, w as f32, h as f32);
+        let small = (pill.h * 0.7 / from.h).min(pill.w * 0.8 / from.w);
+        let to = pill.center(from.w * small, from.h * small);
+        self.end_window_flight();
+        // It begins with the corners a window has.
+        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, 8.0 * k * small, false, time).ok()?;
+        smooth_compose::play::dissolve(&v, time).ok()?;
+        self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
+        self.window_flight = Some(v);
+        self.raise();
+        Some(time)
     }
     /// The picture of a screenshot flies from the pointer into the pill. Says when it is there; `None`
     /// if it cannot go.

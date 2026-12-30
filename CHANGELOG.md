@@ -4,21 +4,22 @@
 
 New
 
-- Sounds to work by in the timer: Lo-fi, Drift, rain, waves, fire and brown noise. They are made on this computer, start and stop with a
+- Sounds to work by in the timer: Lo-fi, Drift, rain, waves, a fireplace and crickets. They are made on this computer, start and stop with a
   focus session if you like, and do not touch YouTube Music.
 - The whole lyrics in the home panel. A click on a line jumps there.
 - Copy the text in a picture: on the card after a screenshot and in the clipboard list. Windows reads it on this computer.
 - A reminder before something in the calendar begins, ten minutes ahead unless you choose otherwise.
-- The graphics card and the virtual desktops can have a place on the bar (Settings → Bar). Connected Bluetooth devices show their battery.
+- The graphics card and the virtual desktops have a place on the bar. They make room first when it gets tight, and can be turned off
+  under Settings → Bar. Connected Bluetooth devices show their battery.
 - The Edge extension comes from the store of Edge now. Whoever loaded it from the folder can go on, but should keep only one of the two.
 
 Better
 
-- Windows shrink into their icon on the bar, and YouTube Music into the pill, which gives way a little.
+- Windows shrink into their icon on the bar, and the window of YouTube Music flies into the pill, which gives way a little.
 - Stopping the music leaves YouTube Music at rest for as long as Ukishima runs, so that the next playlist begins at once.
 - Long to-dos are shown in full.
 - Pictures in the clipboard list are encrypted on the disk, like the texts already were.
-- When Ukishima takes the place of the taskbar, that no longer shows for a moment after signing in.
+- When Ukishima takes the place of the taskbar, that shows for a shorter time after signing in.
 - About 65 corrections from Smooth 0.7, among them: panels and menus open where they belong, passwords and login codes stay out of the
   clipboard list, names of Wi-Fi networks in other scripts are read right, and reading notifications wakes the disk less.
 

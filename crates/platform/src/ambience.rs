@@ -147,7 +147,7 @@ mod tests {
             (0..n).for_each(|_| m.fill(&mut b));
             b.iter().fold(0f32, |a, x| a.max(x.abs()))
         };
-        m.take(Cmd::Play(Ambience::Brown));
+        m.take(Cmd::Play(Ambience::Waves));
         assert!(m.wanted() && hear(&mut m, 20) > 0.02);
         m.take(Cmd::Play(Ambience::Rain));
         hear(&mut m, 40);

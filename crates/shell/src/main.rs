@@ -110,6 +110,7 @@ fn run(trial: bool) {
         trial,
         play: var("SMOOTH_TEST").and_then(|_| smooth_core::songs::Song::parse(&var("UKISHIMA_PLAY")?)),
         stop: var("SMOOTH_TEST").and_then(|_| var("UKISHIMA_STOP")?.parse().ok()),
+        tuck: var("SMOOTH_TEST").is_some() && var("UKISHIMA_TUCK").is_some(),
         hands_off: var("SMOOTH_TEST").is_some(),
         screens,
     };

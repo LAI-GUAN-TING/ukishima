@@ -30,8 +30,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         if ctx.apps >= n.min(4) && room >= least {
             break;
         }
-        // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
-        let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
+        // Too tight: apps matter more than the widgets, and those furthest from the pill go first. What the bar has by itself
+        // since 2.0 does not push out what was there before.
+        let extra = |i: Island| [Island::Desktops, Island::Gpu].iter().position(|x| *x == i).map_or(0, |n| n + 1);
+        let far = |i: &Item<Island>| (extra(i.kind), order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid));
         let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
@@ -257,6 +259,21 @@ mod tests {
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);
             assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
+        }
+    }
+    #[test]
+    fn what_is_new_makes_room_first() {
+        let sh = shared();
+        let (_, mut st) = screen(0.0, 0.0);
+        let all = st.cfg.bar.order.clone();
+        assert!(all.contains(&Island::Gpu) && all.contains(&Island::Desktops));
+        for w in (900..2200).step_by(20) {
+            let show = |st: &State| islands(st, &sh, &mut screen(w as f32, 900.0).0, None).into_iter().map(|i| i.0).collect::<Vec<_>>();
+            st.cfg.bar.order = all.clone();
+            let with = show(&st);
+            st.cfg.bar.order.retain(|i| !matches!(i, Island::Gpu | Island::Desktops));
+            let without = show(&st);
+            assert!(without.iter().all(|i| with.contains(i)), "{w}: {with:?} {without:?}");
         }
     }
     #[test]

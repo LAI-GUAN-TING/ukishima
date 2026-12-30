@@ -80,6 +80,8 @@ pub enum Tick {
     Trim,
     /// Where has the window of YouTube Music got to?
     Song,
+    /// The picture of the window of YouTube Music is in the air, so the window itself can go.
+    Tuck,
     /// The window of YouTube Music has arrived in the pill.
     Caught,
     /// How full are the batteries of what is connected by Bluetooth?
@@ -175,6 +177,8 @@ pub struct Run {
     pub play: Option<Song>,
     /// Nor to stop it: after so many seconds.
     pub stop: Option<u64>,
+    /// And to bring up its window before that.
+    pub tuck: bool,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
@@ -299,6 +303,8 @@ pub struct App {
     /// The music was stopped, but its window stays for a while, out of sight, so that the next playlist begins at once.
     /// How far the pill is with that.
     caught: u8,
+    /// The window that is being put away, and whether it is gone already.
+    tucked: Option<(isize, bool)>,
     /// The sound to work by began with a focus session and ends with it.
     focus_plays: bool,
     rest: Option<Rest>,
@@ -469,6 +475,7 @@ impl App {
             rest: None,
             focus_plays: false,
             caught: 0,
+            tucked: None,
             closing: vec![],
             sang: (None, None),
             skipped: None,
@@ -858,10 +865,7 @@ impl App {
             Tick::Rest => self.rested(),
             Tick::Tidy => {
                 if let Some((h, _)) = self.looking.take().filter(|l| wins::exists(l.0) && !wins::is_down(l.0)) {
-                    self.aim();
-                    wins::minimize(h);
-                    self.caught = 0;
-                    self.later(Tick::Caught, 170);
+                    self.tuck(h);
                 }
             }
             Tick::Sleep => {
@@ -948,6 +952,19 @@ impl App {
                 let _ = self.to.net.send(cmd);
                 self.after(Tick::Rescan, 10_000);
             }
+            Tick::Tuck => match self.tucked {
+                Some((h, false)) => {
+                    wins::minimize(h);
+                    self.tucked = Some((h, true));
+                    self.after(Tick::Tuck, 900);
+                }
+                Some((h, true)) => {
+                    wins::animates(h, true);
+                    self.tucked = None;
+                    self.screens.iter_mut().for_each(|s| s.end_window_flight());
+                }
+                None => {}
+            },
             Tick::Caught => {
                 self.caught += 1;
                 let down = self.caught == 1;
@@ -1184,12 +1201,40 @@ impl App {
             let monitor = if self.st.cfg.bar.all_screens { w.monitor } else { self.st.main };
             let s = self.screens.iter().find(|s| s.m.id == monitor)?;
             let place = match self.st.owner.get(&w.hwnd) {
-                Some(id) => s.icon(id)?,
+                // Without an icon of its own YouTube Music lives in the pill.
+                Some(id) => s.icon(id).or_else(|| is_ytm(&w.title).then(|| s.pill()).flatten())?,
                 None => is_ytm(&w.title).then(|| s.pill())??,
             };
             Some((w.hwnd, place))
         };
         win::aim(self.st.wins.iter().filter(|_| ours).filter_map(at).collect());
+    }
+    /// Put the window of YouTube Music away, so that everybody sees where it goes: into the pill. Without a picture of it, or for
+    /// those who like it calm, Windows does what it always does.
+    pub fn tuck(&mut self, h: isize) {
+        if let Some((old, _)) = self.tucked.take() {
+            wins::animates(old, true);
+        }
+        self.aim();
+        let motion = self.motion;
+        let time = (!motion.flight().is_zero() && self.visible && !self.game).then(|| wins::portrait(h)).flatten().and_then(|(p, at)| {
+            let m = util::monitor_at(at.0 + at.2 / 2, at.1 + at.3 / 2);
+            let s = self.screens.iter_mut().find(|s| s.m.id == m)?;
+            if !wins::animates(h, false) {
+                return None;
+            }
+            let time = s.swallow(motion, &Bitmap::new(p.w, p.h, p.bgra), at);
+            if time.is_none() {
+                wins::animates(h, true);
+            }
+            time
+        });
+        let Some(time) = time else { return wins::minimize(h) };
+        // The picture has to be there before the window goes.
+        self.tucked = Some((h, false));
+        self.later(Tick::Tuck, 40);
+        self.caught = 0;
+        self.later(Tick::Caught, (time.as_millis() as u64).saturating_sub(90));
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
@@ -1477,7 +1522,7 @@ impl App {
         }
         if let Some(h) = self.own_page().filter(|_| !theirs && coming.is_none()) {
             if !wins::is_down(h) && !wins::is_veiled(h) {
-                wins::minimize(h);
+                self.tuck(h);
             }
             let st = &mut self.st;
             let track = st.track.take();
@@ -1537,6 +1582,14 @@ impl App {
     fn rested(&mut self) {
         let Some(r) = &self.rest else {
             if self.run.stop.take().is_some() {
+                // Where it can be seen first, if that is what the test is about.
+                if let Some(h) = self.ytm.filter(|_| std::mem::take(&mut self.run.tuck)) {
+                    wins::activate(h);
+                    self.beside_bar(h);
+                    self.run.stop = Some(0);
+                    self.later(Tick::Rest, 3000);
+                    return;
+                }
                 self.stop_music();
             }
             return;

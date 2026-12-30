@@ -374,6 +374,53 @@ pub fn minimize(h: isize) {
         }
     }
 }
+/// What is on the screen there.
+pub fn snap((x, y, w, t): (i32, i32, i32, i32)) -> Option<Pixels> {
+    unsafe {
+        let screen = GetDC(None);
+        let memory = CreateCompatibleDC(Some(screen));
+        let picture = CreateCompatibleBitmap(screen, w, t);
+        let was = SelectObject(memory, picture.into());
+        let taken = BitBlt(memory, 0, 0, w, t, Some(screen), x, y, SRCCOPY).is_ok();
+        SelectObject(memory, was);
+        let mut bgra = vec![0u8; (w * t * 4) as usize];
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -t, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            ..Default::default()
+        };
+        let lines = if taken { GetDIBits(memory, picture, 0, t as u32, Some(bgra.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS) } else { 0 };
+        let _ = DeleteObject(picture.into());
+        let _ = DeleteDC(memory);
+        ReleaseDC(None, screen);
+        // Windows leaves out how solid it is.
+        bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+        (lines == t).then_some(Pixels { w: w as u32, h: t as u32, bgra })
+    }
+}
+/// A picture of a window the way it stands on the screen, and where that is. None if something else covers it.
+pub fn portrait(h: isize) -> Option<(Pixels, (i32, i32, i32, i32))> {
+    unsafe {
+        let mut q = RECT::default();
+        // Without the invisible edges that are there to be grabbed.
+        DwmGetWindowAttribute(hwnd(h), DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()?;
+        let (w, t) = (q.right - q.left, q.bottom - q.top);
+        if is_down(h) || is_veiled(h) || w < 60 || t < 60 || w > 16_000 || t > 16_000 {
+            return None;
+        }
+        let free = |a: i32, b: i32| GetAncestor(WindowFromPoint(POINT { x: q.left + w * a / 8, y: q.top + t * b / 8 }), GA_ROOT) == hwnd(h);
+        // A corner of it may be behind something.
+        if !free(4, 4) || [(1, 1), (7, 1), (1, 7), (7, 7)].iter().filter(|p| free(p.0, p.1)).count() < 3 {
+            return None;
+        }
+        let at = (q.left, q.top, w, t);
+        snap(at).map(|p| (p, at))
+    }
+}
+/// Whether Windows moves this window when it is minimized or comes back. Says whether it listened.
+pub fn animates(h: isize, on: bool) -> bool {
+    let off = BOOL::from(!on);
+    unsafe { DwmSetWindowAttribute(hwnd(h), DWMWA_TRANSITIONS_FORCEDISABLED, &off as *const _ as _, size_of::<BOOL>() as u32) }.is_ok()
+}
 /// The same without waking the window behind it.
 pub fn put_away(h: isize) {
     unsafe {

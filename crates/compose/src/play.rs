@@ -194,6 +194,14 @@ pub fn fly(gfx: &Rc<Gfx>, b: &Bitmap, k: f32, from: Rect, to: Rect, radius: f32,
     Ok(v)
 }
 
+/// What has flown somewhere goes into it at the very end.
+pub fn dissolve(v: &ContainerVisual, time: Duration) -> Result<()> {
+    let a = v.Compositor()?.CreateScalarKeyFrameAnimation()?;
+    [(0.0, 1.0), (0.8, 1.0), (1.0, 0.0)].iter().try_for_each(|(t, o)| a.InsertKeyFrame(*t, *o))?;
+    a.SetDuration(span(time))?;
+    v.StartAnimation(h!("Opacity"), &a)
+}
+
 /// Light that spreads from the point of a click inside a rounded place. Stays for `time`.
 pub fn bloom(gfx: &Gfx, r: Rect, radius: f32, at: (f32, f32), col: Color, time: Duration) -> Result<ContainerVisual> {
     let c = &gfx.compositor;

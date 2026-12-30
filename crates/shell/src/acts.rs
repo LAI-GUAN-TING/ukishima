@@ -483,7 +483,7 @@ impl App {
                 match front {
                     Some(h) => {
                         self.close(false);
-                        wins::minimize(h);
+                        self.tuck(h);
                     }
                     None => self.act(Act::Toggle(What::Widget(smooth_core::config::Island::Music)), at),
                 }
@@ -501,7 +501,7 @@ impl App {
                 self.close(false);
                 if let Some((h, _)) = there {
                     if front {
-                        wins::minimize(h);
+                        self.tuck(h);
                     } else {
                         wins::activate(h);
                         if own.is_some() {

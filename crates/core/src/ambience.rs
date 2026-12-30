@@ -12,10 +12,12 @@ pub enum Ambience {
     Rain,
     Waves,
     Fire,
-    Brown,
+    /// Took the place of brown noise.
+    #[serde(alias = "brown")]
+    Night,
 }
 impl Ambience {
-    pub const ALL: [Ambience; 6] = [Ambience::Lofi, Ambience::Drift, Ambience::Rain, Ambience::Waves, Ambience::Fire, Ambience::Brown];
+    pub const ALL: [Ambience; 6] = [Ambience::Lofi, Ambience::Drift, Ambience::Rain, Ambience::Waves, Ambience::Fire, Ambience::Night];
 }
 
 /// Pictures of sound for one second, each for both ears.
@@ -147,6 +149,37 @@ const CHORDS: [[[i32; 5]; 4]; 4] = [
 /// Notes that go with all of them.
 const TUNE: [i32; 10] = [60, 62, 64, 67, 69, 72, 74, 76, 79, 81];
 
+/// A piece of noise that is over at once.
+struct Crack {
+    hz: f32,
+    left: f32,
+    fall: f32,
+    side: f32,
+    band: Band,
+}
+#[derive(Clone, Copy)]
+struct Cricket {
+    hz: f32,
+    gain: f32,
+    side: f32,
+    /// Seconds from chirp to chirp: as a rule, and this time.
+    usual: f32,
+    every: f32,
+    stroke: f32,
+    strokes: f32,
+    loud: f32,
+    t: f32,
+    turn: f32,
+}
+/// Height, loudness, side, seconds from chirp to chirp, seconds of a stroke, strokes.
+const CRICKETS: [(f32, f32, f32, f32, f32, f32); 5] = [
+    (4150.0, 0.075, 0.24, 0.62, 0.034, 3.0),
+    (4420.0, 0.05, 0.78, 0.71, 0.031, 4.0),
+    (3890.0, 0.03, 0.55, 0.53, 0.036, 3.0),
+    (4630.0, 0.018, 0.1, 0.47, 0.03, 3.0),
+    (3700.0, 0.016, 0.92, 0.83, 0.038, 5.0),
+];
+
 pub struct Player {
     kind: Ambience,
     dice: Dice,
@@ -156,6 +189,10 @@ pub struct Player {
     notes: Vec<Note>,
     /// Drops and cracks: height, what is left, how fast it goes, side.
     ticks: Vec<(f32, f32, f32, f32, f32)>,
+    cracks: Vec<Crack>,
+    /// How much longer it cracks in a bunch.
+    crackle: f32,
+    crickets: Vec<Cricket>,
     /// Slow changes: where each has got to, where it goes, how fast.
     drift: [(f32, f32, f32); 3],
     /// Pictures until the next step, and which step that is.
@@ -176,6 +213,9 @@ impl Player {
         (0..16).for_each(|_| _ = dice.noise());
         let back = if kind == Ambience::Drift { 0.9 } else { 0.72 };
         let song = dice.below(CHORDS.len());
+        let cricket =
+            |(hz, gain, side, usual, stroke, strokes): (f32, f32, f32, f32, f32, f32)| Cricket { hz, gain, side, usual, every: usual, stroke, strokes, loud: 1.0, t: usual * dice.part(), turn: 0.0 };
+        let crickets = CRICKETS.into_iter().map(cricket).collect();
         Player {
             kind,
             dice,
@@ -184,6 +224,9 @@ impl Player {
             room: [Room::new(back, 0), Room::new(back, 23)],
             notes: vec![],
             ticks: vec![],
+            cracks: vec![],
+            crackle: 0.0,
+            crickets,
             drift: [(0.5, 0.5, 0.1); 3],
             wait: 0,
             step: 0,
@@ -201,8 +244,8 @@ impl Player {
             let [l, r] = match self.kind {
                 Ambience::Rain => self.rain().map(|x| x * 1.3),
                 Ambience::Waves => self.waves(),
-                Ambience::Fire => self.fire().map(|x| x * 0.75),
-                Ambience::Brown => self.brown().map(|x| x * 0.6),
+                Ambience::Fire => self.fire(),
+                Ambience::Night => self.night().map(|x| x * 1.6),
                 Ambience::Lofi => self.lofi(),
                 Ambience::Drift => self.pads(),
             };
@@ -281,20 +324,89 @@ impl Player {
             deep[i] * (0.35 + 0.45 * swell) + surf * (0.05 + 0.42 * swell * high)
         })
     }
+    /// Burning wood: flames that flutter, gas that hisses, and wood that cracks. No crack has a height one could sing.
     fn fire(&mut self) -> [f32; 2] {
-        let much = self.slow(0, 5.0);
-        if self.dice.chance(9.0 + 16.0 * much) {
-            self.tick((900.0, 4200.0), 0.75, 0.0022);
+        let much = self.slow(0, 4.0);
+        let gust = self.slow(1, 0.9);
+        // Cracks come in bunches: once something gives way, more of it does.
+        if self.dice.chance(1.1 + 1.6 * much) {
+            self.crackle = self.dice.between(0.04, 0.4);
         }
-        if self.dice.chance(0.8) {
-            self.tick((260.0, 700.0), 0.8, 0.010);
+        let bunch = if self.crackle > 0.0 { 55.0 } else { 0.0 };
+        self.crackle -= 1.0 / R;
+        if self.dice.chance(5.0 + 5.0 * much + bunch) {
+            // Many are faint and few are loud.
+            let loud = 0.10 + 1.5 * self.dice.part().powi(5);
+            self.crack((1500.0, 6500.0), loud, (0.0006, 0.0035));
         }
-        let cracks = self.ticking();
-        let deep = self.brown();
+        // A log that splits.
+        if self.dice.chance(0.22) {
+            let loud = self.dice.between(0.7, 1.5);
+            self.crack((700.0, 1500.0), loud, (0.006, 0.016));
+            self.crack((2500.0, 5000.0), loud, (0.002, 0.004));
+            self.crackle = self.dice.between(0.15, 0.5);
+        }
+        let mut cracks = [0.0; 2];
+        for c in &mut self.cracks {
+            let v = c.band.pass(self.dice.noise() * c.left, c.hz, 1.6) * 1.5;
+            c.left *= c.fall;
+            cracks[0] += v * (1.0 - c.side);
+            cracks[1] += v * c.side;
+        }
+        self.cracks.retain(|c| c.left > 0.0004);
         [0, 1].map(|i| {
             let x = self.dice.noise();
-            let air = self.low[i][2].pass(x, 700.0);
-            deep[i] * (0.75 + 0.4 * much) + air * 0.16 + cracks[i]
+            // How the flames flutter: noise too, but far too slow to be heard.
+            let quick = self.low[i][3].pass(self.dice.noise(), 9.0) * 16.0;
+            let flutter = (0.62 + quick).clamp(0.2, 1.4) * (0.45 + 0.75 * gust);
+            let warm = self.low[i][0].pass(x, 260.0);
+            let warm = (warm - self.low[i][1].pass(warm, 70.0)) * 1.7;
+            let hiss = (x - self.low[i][2].pass(x, 2600.0)) * 0.016 * (0.5 + much);
+            let near = cracks[i] * 0.8;
+            warm * flutter * (0.7 + 0.5 * much) + hiss + near + self.room[i].pass(near) * 0.07
+        })
+    }
+    fn crack(&mut self, hz: (f32, f32), loud: f32, secs: (f32, f32)) {
+        let secs = self.dice.between(secs.0, secs.1);
+        let (hz, side) = (self.dice.between(hz.0, hz.1), self.dice.between(0.15, 0.85));
+        self.cracks.push(Crack { hz, left: loud, fall: (-1.0 / (secs * R)).exp(), side, band: Band::default() });
+    }
+    /// A summer night: crickets near and far, and a little wind in the grass.
+    fn night(&mut self) -> [f32; 2] {
+        let mut out = [0.0; 2];
+        for n in 0..self.crickets.len() {
+            let mut c = self.crickets[n];
+            c.t += 1.0 / R;
+            if c.t >= c.every {
+                // They keep time, but not like a clock, and stop to listen now and then.
+                let rest = if self.dice.part() < 0.05 { self.dice.between(1.5, 5.0) } else { 0.0 };
+                c.t = -rest;
+                c.every = c.usual * self.dice.between(0.94, 1.07);
+                c.loud = self.dice.between(0.75, 1.0);
+            }
+            // One chirp is a few strokes of the wings.
+            let stroke = c.t / c.stroke;
+            if c.t >= 0.0 && stroke < c.strokes {
+                let shape = (std::f32::consts::PI * stroke.fract()).sin().powi(2) * (0.55 + 0.45 * (stroke.floor() / c.strokes));
+                // The height sinks a little within each.
+                c.turn = (c.turn + c.hz * (1.012 - 0.024 * stroke.fract()) / R).fract();
+                let a = TAU * c.turn;
+                let v = (a.sin() + 0.12 * (2.0 * a).sin()) * shape * c.gain * c.loud * 2.2;
+                out[0] += v * (1.0 - c.side);
+                out[1] += v * c.side;
+            }
+            self.crickets[n] = c;
+        }
+        let wind = self.slow(0, 7.0);
+        let far = 0.6 + 0.4 * self.slow(1, 5.0);
+        [0, 1].map(|i| {
+            let x = self.dice.noise();
+            let low = self.low[i][0].pass(x, 380.0 + 500.0 * wind);
+            let low = self.low[i][2].pass(low, 1100.0);
+            let grass = (low - self.low[i][1].pass(low, 90.0)) * (0.17 + 0.42 * wind * wind);
+            // So many that no single one can be told apart.
+            let many = self.band[i].pass(self.dice.noise(), 4300.0, 9.0) * 0.0022 * far;
+            grass + many + out[i] + self.room[i].pass(out[i]) * 0.10
         })
     }
     /// All notes that sound, and what comes back from the room.

@@ -53,3 +53,65 @@ fn no_window_comes_up_for_a_playlist() {
     assert!(left.is_empty(), "it was not closed when the program ended");
     assert!(longest < Duration::from_millis(200), "the window of YouTube Music came up");
 }
+
+/// Whoever puts the window away sees where it goes. Pictures of that are kept where `UKISHIMA_FRAMES` says.
+#[test]
+#[ignore]
+fn the_window_goes_into_the_pill() {
+    let exe = env!("CARGO_BIN_EXE_ukishima");
+    let data = std::env::temp_dir().join(format!("ukishima-tuck-{}", std::process::id()));
+    std::fs::create_dir_all(&data).unwrap();
+    let start = |args: &[&str], play: &str| {
+        Command::new(exe).args(args).env("SMOOTH_HOME", &data).env("SMOOTH_TEST", "1").env("UKISHIMA_PLAY", play).env("UKISHIMA_STOP", "45").env("UKISHIMA_TUCK", "1").spawn().unwrap()
+    };
+    let known = wins::pages();
+    let mut child = start(&["--try"], "https://music.youtube.com/watch?list=PLukishimadoesnotexist00");
+    let since = Instant::now();
+    let up = || {
+        let new = wins::pages().into_iter().filter(|h| !known.contains(h) && wins::visible(*h) && !wins::is_down(*h) && !wins::is_veiled(*h));
+        new.filter_map(|h| wins::bounds(h).filter(|b| b.2 > 60 && !wins::in_corner(*b)).map(|b| (h, b))).find(|(h, _)| wins::title(*h).contains("YouTube Music"))
+    };
+    let mut frames = vec![];
+    let mut went = None;
+    let (mut h, mut at) = (0, (0, 0, 0, 0));
+    while since.elapsed() < Duration::from_secs(80) {
+        if h == 0 {
+            // For good, and not while it is on its way out of sight.
+            if up().is_some() {
+                std::thread::sleep(Duration::from_millis(1500));
+                if let Some((w, b)) = up() {
+                    (h, at) = (w, b);
+                    println!("{:?}: up at {b:?}", since.elapsed());
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
+        }
+        if went.is_none() && wins::is_down(h) {
+            went = Some(Instant::now());
+        }
+        if went.is_some_and(|t| t.elapsed() > Duration::from_millis(1500)) {
+            break;
+        }
+        let p = wins::snap((at.0 - 60, 0, at.2 + 120, at.1 + at.3)).unwrap();
+        frames.push((went.map(|t| t.elapsed()), p));
+        if went.is_none() && frames.len() > 6 {
+            frames.remove(0);
+        }
+        std::thread::sleep(Duration::from_millis(12));
+    }
+    start(&["--quit"], "").wait().unwrap();
+    let _ = child.wait();
+    let last = &frames.last().expect("its window never came up").1.bgra;
+    let other = |p: &smooth_platform::image::Pixels| p.bgra.as_chunks::<4>().0.iter().zip(last.as_chunks::<4>().0).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24)).count();
+    let seen: Vec<_> = frames.iter().map(|(t, p)| (t.map(|t| t.as_millis()), other(p))).collect();
+    println!("{seen:?}");
+    if let Some(dir) = std::env::var_os("UKISHIMA_FRAMES").map(std::path::PathBuf::from) {
+        std::fs::create_dir_all(&dir).unwrap();
+        for (i, (_, p)) in frames.iter().enumerate().take(40) {
+            smooth_platform::image::save_png(&dir.join(format!("{i:02}.png")), p).unwrap();
+        }
+    }
+    let moving = seen.iter().filter(|(t, n)| t.is_some_and(|t| t > 60) && *n > 400).count();
+    assert!(moving >= 5, "nobody could see where it went");
+}

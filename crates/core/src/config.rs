@@ -153,6 +153,8 @@ pub struct General {
     pub news: bool,
     /// Version 1.2 wrote down that nobody had asked for that. A file without this mark is that old, or from 1.3.
     news_known: bool,
+    /// Version 2.0 put the graphics card and the desktops on the bar, once. A file without this mark is older.
+    more_known: bool,
     /// Turned on just now by `parse`, which the user has to be told.
     #[serde(skip)]
     pub news_told: bool,
@@ -209,6 +211,18 @@ pub struct Bar {
 }
 
 impl Bar {
+    /// What came with 2.0, next to what it goes with. Everything else stays where it is.
+    fn add_more(&mut self) {
+        let place = |o: &[Island], i| o.iter().position(|x| *x == i);
+        if !self.order.contains(&Island::Gpu) {
+            let at = place(&self.order, Island::Cpu).or(place(&self.order, Island::Memory)).map_or(0, |n| n + 1);
+            self.order.insert(at, Island::Gpu);
+        }
+        if !self.order.contains(&Island::Desktops) {
+            let at = place(&self.order, Island::ShowDesktop).unwrap_or(self.order.len());
+            self.order.insert(at, Island::Desktops);
+        }
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -343,6 +357,7 @@ impl Default for General {
             welcomed: false,
             news: true,
             news_known: true,
+            more_known: true,
             news_told: false,
         }
     }
@@ -368,7 +383,7 @@ impl Default for Bar {
         Self {
             // At the bottom there is still the taskbar of Windows.
             edge: Edge::Top,
-            order: vec![Memory, Cpu, Status, Pill, Music, Apps, ShowDesktop],
+            order: vec![Memory, Cpu, Gpu, Status, Pill, Music, Apps, Desktops, ShowDesktop],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -520,6 +535,9 @@ impl Config {
             c.general.news_told = !c.general.news;
             c.general.news = true;
         }
+        if t.get("general").is_some_and(|g| g.get("more_known").is_none()) {
+            c.bar.add_more();
+        }
         c.repair();
         c
     }
@@ -604,6 +622,17 @@ mod tests {
             let c = Config::parse(t);
             assert!(c.general.news && !c.general.news_told, "{t}");
         }
+    }
+    #[test]
+    fn the_new_islands_are_put_on_the_bar_once() {
+        use Island::*;
+        let mut c = Config::parse("[general]\nnews_known = true\n[bar]\norder = [\"status\", \"cpu\", \"pill\", \"apps\", \"ai\", \"show-desktop\"]");
+        assert_eq!(c.bar.order, [Status, Cpu, Gpu, Pill, Apps, Ai, Desktops, ShowDesktop]);
+        c.bar.order.retain(|i| !matches!(i, Gpu | Desktops));
+        let c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(c.bar.order, [Status, Cpu, Pill, Apps, Ai, ShowDesktop], "taken off by the user, so they stay off");
+        let c = Config::parse("[general]\nname = \"x\"\n[bar]\norder = [\"pill\", \"status\", \"apps\"]");
+        assert_eq!(c.bar.order, [Gpu, Pill, Status, Apps, Desktops]);
     }
     #[test]
     fn what_was_taken_out_stays_off() {

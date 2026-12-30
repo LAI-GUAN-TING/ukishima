@@ -501,7 +501,7 @@ pub fn sound_name(k: Ambience) -> &'static str {
         Ambience::Rain => ours("Rain", "雨聲", "雨声"),
         Ambience::Waves => ours("Waves", "海浪", "海浪"),
         Ambience::Fire => ours("Fireplace", "爐火", "炉火"),
-        Ambience::Brown => ours("Brown noise", "棕噪音", "棕噪音"),
+        Ambience::Night => ours("Crickets", "蟲鳴", "虫鸣"),
     }
 }
 /// Sounds to work by. They have nothing to do with the player, and go along with it.
