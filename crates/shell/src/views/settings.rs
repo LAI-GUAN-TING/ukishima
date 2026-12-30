@@ -414,7 +414,7 @@ fn rows(l: &mut List, p: Page) {
                     } else if st.edge {
                         ours("Connected to the extension in Edge", "已和 Edge 的擴充功能連上", "已和 Edge 的扩展连上")
                     } else {
-                        ours("Edge is not running, or the extension is not loaded yet", "Edge 沒有開著，或擴充功能還沒載入", "Edge 没有打开，或扩展还没加载")
+                        ours("Edge is not running, or the extension is not installed yet", "Edge 沒有開著，或擴充功能還沒安裝", "Edge 没有打开，或扩展还没安装")
                     },
                     true,
                     |c| c.home.edge = false,
@@ -424,11 +424,11 @@ fn rows(l: &mut List, p: Page) {
                 l.button(
                     ours("Extension for Edge", "Edge 擴充功能", "Edge 扩展"),
                     ours(
-                        "Changes playlists without a new window. Load the folder ukishima-edge into Edge",
-                        "換歌單時不再開新視窗。開啟資料夾後，把 ukishima-edge 載入 Edge",
-                        "换歌单时不再开新窗口。打开文件夹后，把 ukishima-edge 加载到 Edge",
+                        "Changes playlists without a new window. Opens its page in the store of Edge, where you press \"Get\"",
+                        "換歌單時不再開新視窗。會打開 Edge 商店的頁面，按「取得」就裝好",
+                        "换歌单时不再开新窗口。会打开 Edge 商店的页面，按“获取”就装好",
                     ),
-                    tr("Open folder"),
+                    ours("Open the store", "打開商店", "打开商店"),
                     Act::EdgeSetup,
                 );
             }

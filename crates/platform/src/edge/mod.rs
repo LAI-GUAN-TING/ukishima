@@ -7,7 +7,7 @@ use crate::util::{process_path, reg_delete_tree, reg_set_text};
 use crate::Post;
 use smooth_core::songs::{Order, Repeat};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,6 +24,8 @@ use windows::Win32::System::IO::*;
 
 /// The extension from the folder next to this program, and the one for the store of Edge.
 const IDS: &str = include_str!("ids.txt");
+/// Where the extension is in the store of Edge.
+pub const STORE: &str = "https://microsoftedge.microsoft.com/addons/detail/emhignkaafkefcaelbmkhbdpkoplhdff";
 const HOST: &str = "com.ukishima.music";
 const KEY: &str = r"Software\Microsoft\Edge\NativeMessagingHosts\com.ukishima.music";
 const FILES: [(&str, &[u8]); 3] = [("manifest.json", include_bytes!("manifest.json")), ("background.js", include_bytes!("background.js")), ("icon.png", include_bytes!("icon.png"))];
@@ -60,11 +62,11 @@ fn pipe_name() -> HSTRING {
 }
 
 /// Put the extension next to this program, and tell Edge which program it may talk to.
-pub fn set_up(data: &Path) -> std::io::Result<PathBuf> {
+pub fn set_up(data: &Path) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
     let dir = exe.with_file_name("ukishima-edge");
-    std::fs::create_dir_all(&dir)?;
-    for (name, bytes) in FILES {
+    // Who has loaded the extension from there, before it was in the store, gets its new versions there.
+    for (name, bytes) in FILES.into_iter().filter(|_| dir.is_dir()) {
         let f = dir.join(name);
         if std::fs::read(&f).ok().as_deref() != Some(bytes) {
             std::fs::write(f, bytes)?;
@@ -73,8 +75,7 @@ pub fn set_up(data: &Path) -> std::io::Result<PathBuf> {
     let about = serde_json::json!({ "name": HOST, "description": "Ukishima", "path": exe, "type": "stdio", "allowed_origins": origins() });
     let f = data.join("edge-host.json");
     std::fs::write(&f, about.to_string())?;
-    reg_set_text(HKEY_CURRENT_USER, KEY, "", &f.to_string_lossy()).map_err(std::io::Error::other)?;
-    Ok(dir)
+    reg_set_text(HKEY_CURRENT_USER, KEY, "", &f.to_string_lossy()).map_err(std::io::Error::other)
 }
 /// Edge does not find this program any more.
 pub fn forget(data: &Path) {

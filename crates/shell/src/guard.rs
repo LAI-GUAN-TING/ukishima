@@ -41,6 +41,10 @@ pub fn watch(pid: u32) {
         let _ = CloseHandle(p);
         (code, util::now() - started)
     };
+    // Windows shuts down. This program is back before anybody misses the taskbar.
+    if taskbar::stays() {
+        return;
+    }
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
         taskbar::restore();

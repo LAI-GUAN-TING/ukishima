@@ -370,13 +370,12 @@ impl App {
             }
             Act::Play(s) => self.play_song(s),
             Act::EdgeSetup => match smooth_platform::edge::set_up(&util::data_dir()) {
-                Ok(dir) => {
+                Ok(()) => {
                     self.set(|c| c.home.edge = true);
                     self.close(false);
                     self.expect();
                     util::thread("open", move || {
-                        util::reveal(&dir.to_string_lossy());
-                        util::run("msedge.exe", "edge://extensions/", false);
+                        util::run("msedge.exe", smooth_platform::edge::STORE, false);
                     });
                 }
                 Err(e) => self.say(ours("That did not work", "沒有設定成功", "没有设置成功"), &e.to_string()),

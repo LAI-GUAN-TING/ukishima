@@ -135,12 +135,38 @@ pub fn hide() {
         if state.is_some_and(|s| smooth_core::store::write_atomic(&note(), s.to_string().as_bytes()).is_err()) {
             return;
         }
+        if let Some(first) = staying() {
+            let _ = smooth_core::store::write_atomic(&note(), first.as_bytes());
+        }
         RETURNED.store(false, SeqCst);
         // Out of sight first: that needs no answer.
         cover();
         set_state(ABS_AUTOHIDE);
         cover();
     });
+}
+const STAY: &str = "stay";
+/// Whether the last session ended with the taskbar left as it was, and how it had been before all this.
+fn staying() -> Option<String> {
+    stayed(&std::fs::read_to_string(note()).ok()?)
+}
+fn stayed(note: &str) -> Option<String> {
+    let mut l = note.lines();
+    let first = l.next()?.to_string();
+    (l.next() == Some(STAY)).then_some(first)
+}
+pub fn stays() -> bool {
+    staying().is_some()
+}
+/// Windows shuts down, and this program starts again with it. If the taskbar still hides itself then, it does not come up
+/// first. The note stays, so that everything can be put back whenever it is asked for.
+pub fn stay() {
+    if RETURNED.load(SeqCst) {
+        return;
+    }
+    if let Some(first) = std::fs::read_to_string(note()).ok().and_then(|t| t.lines().next().map(str::to_string)) {
+        let _ = smooth_core::store::write_atomic(&note(), format!("{first}\n{STAY}").as_bytes());
+    }
 }
 /// Hide what Explorer has shown again.
 pub fn cover() {
@@ -173,6 +199,10 @@ pub fn give_back(time: Duration) {
         finish(time);
     }
 }
+/// What the note says about how the taskbar was.
+fn before(note: &str) -> u32 {
+    note.lines().next().and_then(|l| l.trim().parse().ok()).unwrap_or(ABS_ALWAYSONTOP)
+}
 /// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
 pub fn restore() {
     let Ok(t) = std::fs::read_to_string(note()) else { return };
@@ -190,7 +220,7 @@ pub fn restore() {
         }
     };
     show();
-    set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
+    set_state(before(&t));
     // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
     let _ = std::fs::remove_file(note());
     // Another copy that is still running may have hidden it in the meantime.
@@ -286,6 +316,12 @@ impl Drop for Strip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_says_how_it_was_and_whether_it_stays() {
+        assert_eq!((before("1"), before("1\nstay"), before("2\n"), before("")), (1, 1, 2, ABS_ALWAYSONTOP));
+        assert_eq!((stayed("1"), stayed("1\nstay"), stayed("")), (None, Some("1".into()), None));
+    }
 
     #[test]
     #[ignore = "shows the real desktop twice, run with Ukishima replacing the taskbar"]
