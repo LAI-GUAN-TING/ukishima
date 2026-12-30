@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
 
 /// Files that were there but could be neither read nor moved out of the way.
@@ -98,8 +99,19 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
-    let mut f = std::fs::File::create(&tmp)?;
+    // Every writer has a file of its own: several status lines may run at once.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.{}.tmp", std::process::id(), NEXT.fetch_add(1, Relaxed)));
+    let tmp = path.with_file_name(name);
+    let done = write_beside(path, &tmp, bytes);
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
+}
+fn write_beside(path: &Path, tmp: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut f = std::fs::File::create(tmp)?;
     f.write_all(bytes)?;
     // Or a power cut could leave the new name with nothing behind it.
     f.sync_all()?;
@@ -111,7 +123,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
             _ => unread.retain(|p| p != path),
         }
     }
-    std::fs::rename(&tmp, path)
+    drop(unread);
+    std::fs::rename(tmp, path)
+}
+/// What is left in our folder of writing that was cut short. Nobody writes for an hour.
+pub fn tidy(dir: &Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = || e.metadata().ok()?.modified().ok()?.elapsed().ok();
+        if e.path().extension().is_some_and(|x| x == "tmp") && old().is_some_and(|d| d.as_secs() > 3600) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// A timer that outlives a restart of the program.
@@ -278,7 +300,7 @@ mod tests {
         // Only once: from here on it is our own.
         save(&p, &vec![5]).unwrap();
         assert_eq!(std::fs::read_to_string(&bad).unwrap(), "[1,2,3]");
-        let _ = (std::fs::remove_file(&p), std::fs::remove_file(&bad), std::fs::remove_file(p.with_extension("tmp")));
+        let _ = (std::fs::remove_file(&p), std::fs::remove_file(&bad));
     }
     #[test]
     fn one_bad_entry_does_not_cost_the_list() {
@@ -297,6 +319,34 @@ mod tests {
         assert_eq!(s.items.iter().map(|i| (i.id, i.pinned)).collect::<Vec<_>>(), [(1, true), (3, false)]);
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_file(&bad);
+    }
+    #[test]
+    fn many_may_write_the_same_file() {
+        let dir = std::env::temp_dir().join(format!("smooth-atomic-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("folder")).unwrap();
+        let p = dir.join("claude.json");
+        let all: Vec<Vec<u8>> = (0..8).map(|i| vec![b'a' + i; 1 << 20]).collect();
+        let start = std::sync::Barrier::new(all.len());
+        std::thread::scope(|s| {
+            for bytes in &all {
+                s.spawn(|| {
+                    start.wait();
+                    // Windows may refuse one that comes at the very same moment, but never mixes two.
+                    let _ = write_atomic(&p, bytes);
+                });
+            }
+        });
+        assert!(all.contains(&std::fs::read(&p).unwrap()));
+        // A folder is in the way of the last step.
+        assert!(write_atomic(&dir.join("folder"), b"x").is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "nothing is left behind");
+        for (f, hours) in [("a.json.1.0.tmp", 2), ("b.json.2.0.tmp", 0)] {
+            let f = std::fs::File::create(dir.join(f)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600)).unwrap();
+        }
+        tidy(&dir);
+        assert!(!dir.join("a.json.1.0.tmp").exists() && dir.join("b.json.2.0.tmp").exists() && p.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
     #[test]
     fn reads_what_editors_write() {

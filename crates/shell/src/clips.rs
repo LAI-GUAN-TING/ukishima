@@ -60,14 +60,13 @@ const SNIPPING: &str = "Microsoft.ScreenSketch_";
 /// How many large pictures stay in memory while the list is open.
 const LARGE: usize = 12;
 
-/// Pictures whose list was lost would stay forever.
+/// What would stay forever: pictures whose list was lost, and files that were only half written.
 pub fn sweep(stash: &Stash) {
     // Nothing at all on the list can also mean that it could not be read this time.
-    if stash.items.is_empty() {
-        return;
-    }
-    let names = smooth_core::stash::names(&stash.items);
+    let names = (!stash.items.is_empty()).then(|| smooth_core::stash::names(&stash.items));
     util::thread("sweep", move || {
+        smooth_core::store::tidy(&util::data_dir());
+        let Some(names) = names else { return };
         for p in smooth_core::stash::strays(&file("stash"), &names, &file("stash.bad"), std::time::SystemTime::now()) {
             for f in std::fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()) {
                 if f.extension().is_some_and(|e| e == "png" || e == "tmp") {
