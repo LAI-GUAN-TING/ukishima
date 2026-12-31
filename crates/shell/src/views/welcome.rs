@@ -275,7 +275,7 @@ fn extras(ui: &mut Ui, mut a: Rect) {
     let n = st.cfg.feeds.calendars.len();
     let google = ours(
         "Google: choose yours under \"Settings for my calendars\" on the left, then copy the secret address in iCal format",
-        "Google：從左側「我的日曆設定」選擇日曆，往下複製「非公開網址 (iCal 格式)」",
+        "Google：左側「我的日曆設定」選日曆，複製「非公開網址 (iCal 格式)」",
         "Google：从左侧“我的日历的设置”选择日历，往下复制“iCal 格式的私密地址”",
     );
     let apple = ours(
