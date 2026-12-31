@@ -3,6 +3,17 @@
 /// The private address of a Google calendar begins like this.
 pub const CALENDAR: &str = "https://calendar.google.com/calendar/ical/";
 
+/// Whether a calendar may be fetched from there: a private address of Google, or the link of a public calendar of iCloud.
+pub fn calendar(url: &str) -> bool {
+    let Some((host, path)) = url.strip_prefix("https://").and_then(|r| r.split_once('/')) else { return false };
+    url.starts_with(CALENDAR) || icloud(host) && may_ask(host, 443, &format!("/{path}"))
+}
+/// `p12-caldav.icloud.com`, or `p12-calendars` as it was called before.
+fn icloud(host: &str) -> bool {
+    let name = host.strip_suffix(".icloud.com").and_then(|h| h.strip_prefix('p')).and_then(|h| h.split_once('-'));
+    name.is_some_and(|(n, what)| (1..=4).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()) && matches!(what, "caldav" | "calendars"))
+}
+
 const RELEASES: &str = "/LAI-GUAN-TING/ukishima/releases/download/";
 
 /// GitHub keeps the files of releases elsewhere and sends whoever asks for one there. Only that step is followed, and only from
@@ -37,13 +48,15 @@ pub fn may_ask(host: &str, port: u16, path: &str) -> bool {
         }
         // The number of the newest version, and nothing else there.
         "api.github.com" => path == "/repos/LAI-GUAN-TING/ukishima/releases/latest",
+        // Only what somebody made public there.
+        h if icloud(h) => path.strip_prefix("/published/2/").is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_=%".contains(&b))),
         _ => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{may_ask, may_follow};
+    use super::{calendar, may_ask, may_follow};
     #[test]
     fn the_files_of_a_release() {
         let at = |p: &str| may_ask("github.com", 443, &format!("/LAI-GUAN-TING/ukishima/releases/download/{p}"));
@@ -62,6 +75,26 @@ mod tests {
         assert!(may_ask("geocoding-api.open-meteo.com", 443, "/v1/search?name=Taipei"));
         assert!(may_ask("github.com", 443, "/users/some-one/contributions"));
         assert!(may_ask("Calendar.Google.com", 443, "/calendar/ical/a%40gmail.com/private-0123/basic.ics"));
+    }
+    #[test]
+    fn calendars_of_two_places() {
+        for u in ["https://calendar.google.com/calendar/ical/a/private-1/basic.ics", "https://p48-caldav.icloud.com/published/2/MTIz_a-B", "https://p101-calendars.icloud.com/published/2/MTIz"] {
+            assert!(calendar(u), "{u}");
+        }
+        for u in [
+            "http://p48-caldav.icloud.com/published/2/MTIz",
+            "https://p48-caldav.icloud.com/123/calendars/home",
+            "https://p48-caldav.icloud.com/published/2/",
+            "https://p48-caldav.icloud.com/published/2/../../123",
+            "https://p48-caldav.icloud.com:8443/published/2/MTIz",
+            "https://p48-caldav.icloud.com.example.com/published/2/MTIz",
+            "https://x@p48-caldav.icloud.com/published/2/MTIz",
+            "https://p-caldav.icloud.com/published/2/MTIz",
+            "https://www.icloud.com/published/2/MTIz",
+            "https://example.com/a.ics",
+        ] {
+            assert!(!calendar(u), "{u}");
+        }
     }
     #[test]
     fn nothing_else() {

@@ -543,7 +543,7 @@ impl Config {
     }
     /// Safe build: what was taken out stays off, and addresses that would be refused are not kept.
     fn hold_off(&mut self) {
-        self.feeds.calendars.retain(|u| u.starts_with(crate::allow::CALENDAR) || u.starts_with("sealed:"));
+        self.feeds.calendars.retain(|u| crate::allow::calendar(u) || u.starts_with("sealed:"));
         self.ai.sources.retain(|s| !s.starts_with("http"));
     }
     pub fn repair(&mut self) {

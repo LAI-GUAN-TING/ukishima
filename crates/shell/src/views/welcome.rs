@@ -2,23 +2,24 @@
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::{Align, Painter};
-use smooth_core::color::Palette;
-use smooth_core::config::{Edge, Theme};
+use smooth_core::color::{Color, Palette};
+use smooth_core::config::{Edge, Island, Theme};
 use smooth_core::i18n::{ours, tr};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
-pub const SIZE: (f32, f32) = (520.0, 440.0);
+pub const SIZE: (f32, f32) = (520.0, 500.0);
 /// The card that says hello when the program is started by hand.
 pub const HELLO: (f32, f32) = (300.0, 104.0);
 
-/// The page about music, moved into the corner while the browser is open.
-pub const ASIDE: u8 = 5;
+/// Added to a page: moved into the corner while the browser is open.
+pub const ASIDE: u8 = 16;
+/// The page about the parts of the bar.
+pub const BAR: u8 = 5;
 /// What Enter does there.
 pub fn next(step: u8) -> Act {
-    match step {
-        0..=3 => Act::Open(What::Welcome(step + 1)),
-        ASIDE => Act::Open(What::Welcome(4)),
+    match step & !ASIDE {
+        n if n < BAR => Act::Open(What::Welcome(n + 1)),
         _ => Act::Close,
     }
 }
@@ -39,8 +40,8 @@ pub fn draw(ui: &mut Ui, step: u8) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(34.0, 30.0);
     let mut foot = a.cut_bottom(40.0);
-    let step = if step == ASIDE { 3 } else { step };
-    for i in 1..5u8 {
+    let step = step & !ASIDE;
+    for i in 1..=BAR {
         let on = i == step;
         if step > 0 {
             ui.p.fill(rect(foot.x + (i - 1) as f32 * 14.0 + if i > step { 14.0 } else { 0.0 }, foot.cy() - 3.5, if on { 21.0 } else { 7.0 }, 7.0), 3.5, if on { c.accent } else { c.track });
@@ -81,6 +82,8 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 r.cut_left(12.0);
                 ui.text(t, r, 13.5, 400, c.text);
             }
+            a.cut_top(12.0);
+            promise(ui, a.cut_top(100.0));
             ui.button(next, None, ours("Set it all up", "一次設定好", "一次设置好"), Kind::Primary, Act::Recommend);
             foot.cut_right(8.0);
             ui.button(foot.cut_right(130.0), None, ours("Let me choose", "我自己選", "我自己选"), Kind::Quiet, Act::Open(What::Welcome(1)));
@@ -137,7 +140,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             music(ui, a);
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(4)));
         }
-        _ => {
+        4 => {
             head(
                 ui,
                 &mut a,
@@ -145,94 +148,217 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 ours("Leave out what you like. All of it is in the settings as well.", "不需要的可以跳過，之後在設定裡也找得到。", "不需要的可以跳过，之后在设置里也找得到。"),
             );
             extras(ui, a);
+            ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(BAR)));
+        }
+        _ => {
+            head(
+                ui,
+                &mut a,
+                ours("What should be on the bar?", "工具列要放什麼？", "工具栏要放什么？"),
+                ours("Switch it on and see it on the bar at once.", "打開就會馬上出現在工具列，之後在設定裡也能改。", "打开就会马上出现在工具栏，之后在设置里也能改。"),
+            );
+            parts(ui, a);
             ui.button(next, None, ours("Done", "完成", "完成"), Kind::Primary, Act::Close);
         }
     }
 }
-/// Signing in, and the app that keeps the music apart from everything else in the browser.
+/// What nobody has to worry about, and where that can be checked.
+fn promise(ui: &mut Ui, r: Rect) {
+    let c = ui.c;
+    ui.card(r);
+    let label = ours("Details", "看說明", "看说明");
+    let w = ui.p.measure(label, 13.0, 600) + 28.0;
+    ui.button(rect(r.right() - w - 12.0, r.y + 10.0, w, 32.0), None, label, Kind::Normal, Act::Url("https://github.com/LAI-GUAN-TING/ukishima/blob/main/SAFE.md".into()));
+    let mut q = r.inset(16.0, 10.0);
+    ui.text(ours("What is yours stays on this PC", "你的資料留在這台電腦", "你的数据留在这台电脑"), rect(q.x, q.cut_top(22.0).y, r.w - w - 44.0, 22.0), 13.5, 600, c.text);
+    for t in [
+        ours("No account, no tracking, no advertisements", "沒有帳號、沒有追蹤、沒有廣告", "没有账号、没有跟踪、没有广告"),
+        ours("The clipboard and calendars are encrypted before they are saved", "剪貼簿和行事曆加密後才存檔", "剪贴板和日历加密后才保存"),
+        ours("The source is public, with every address it may reach", "原始碼公開，會連哪些網站都列得出來", "源代码公开，会连接哪些网站都列得出来"),
+    ] {
+        let mut l = q.cut_top(19.0);
+        ui.p.icon(g::CHECK, l.cut_left(14.0), 10.0, c.good);
+        l.cut_left(8.0);
+        ui.text(t, l, 12.0, 400, c.dim);
+    }
+}
+/// One thing to do in the browser: what it is, a button for it, and what to know about it.
+fn step(ui: &mut Ui, a: &mut Rect, title: &str, button: Option<(&str, Act)>, lines: &[(&str, Color)]) {
+    let (w, c) = (a.w - 32.0, ui.c);
+    let tall = |ui: &Ui, s: &str| ui.p.shared().measure(s, 12.0, 400, Some(w)).1 + 3.0;
+    let h = 10.0 + 28.0 + lines.iter().map(|l| tall(ui, l.0)).sum::<f32>() + 8.0;
+    let r = a.cut_top(h);
+    a.cut_top(8.0);
+    ui.card(r);
+    let mut q = r.inset(16.0, 10.0);
+    let mut top = q.cut_top(28.0);
+    if let Some((label, act)) = button {
+        let w = ui.p.measure(label, 13.0, 600) + 28.0;
+        let b = top.cut_right(w);
+        ui.button(rect(b.x + 4.0, r.y + 7.0, w, 30.0), None, label, Kind::Normal, act);
+    }
+    ui.text(title, top.offset(0.0, -3.0), 13.5, 600, c.text);
+    for (t, color) in lines {
+        let l = q.cut_top(tall(ui, t));
+        ui.para(t, l, 12.0, *color);
+    }
+}
+/// Signing in, the app that keeps the music apart from everything else in the browser, and the extension.
 fn music(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let installed = st.cfg.home.app || st.apps.iter().any(|a| a.name == "YouTube Music");
-    let r = a.cut_top(66.0).inset(0.0, 4.0);
-    ui.card(r);
-    let label = ours("Open in Edge", "用 Edge 打開", "用 Edge 打开");
-    let w = ui.p.measure(label, 13.0, 600) + 28.0;
-    ui.button(rect(r.right() - w - 12.0, r.cy() - 16.0, w, 32.0), None, label, Kind::Normal, Act::SignIn);
-    let q = rect(r.x + 16.0, r.y + 10.0, r.w - w - 44.0, 20.0);
-    ui.text(ours("1. Sign in to YouTube Music", "1. 登入 YouTube Music", "1. 登录 YouTube Music"), q, 13.5, 600, c.text);
-    ui.text(ours("In your browser. Ukishima never sees it", "在你的瀏覽器裡登入，Ukishima 看不到", "在你的浏览器里登录，Ukishima 看不到"), q.offset(0.0, 20.0), 12.0, 400, c.dim);
-    let r = a.cut_top(128.0).inset(0.0, 4.0);
-    ui.card(r);
-    let mut q = r.inset(16.0, 10.0);
-    ui.text(ours("2. Install it as an app", "2. 裝成應用程式（建議）", "2. 安装成应用（建议）"), q.cut_top(20.0), 13.5, 600, c.text);
-    if installed {
-        ui.text(ours("✓ Installed", "✓ 已安裝", "✓ 已安装"), q.cut_top(20.0), 12.5, 400, c.good);
-        return;
-    }
-    ui.text(ours("Keeps the music apart from the videos you watch", "音樂會和你看的其他影片分開", "音乐会和你看的其他视频分开"), q.cut_top(22.0), 12.0, 400, c.dim);
-    ui.para(
-        ours(
-            "In that window of Edge, at the top right: ⋯ → More tools → Apps → Install this site as an app",
-            "在 Edge 右上角按 ⋯ → 更多工具 → 應用程式 → 將此網站安裝為應用程式",
-            "在 Edge 右上角按 ⋯ → 更多工具 → 应用 → 将此站点作为应用安装",
-        ),
-        q,
-        13.0,
-        c.text,
+    step(
+        ui,
+        &mut a,
+        ours("1. Sign in to YouTube Music", "1. 登入 YouTube Music", "1. 登录 YouTube Music"),
+        Some((ours("Open in Edge", "用 Edge 打開", "用 Edge 打开"), Act::SignIn)),
+        &[(ours("In your browser. Ukishima never sees your account or password", "在你的瀏覽器裡登入，Ukishima 看不到帳號和密碼", "在你的浏览器里登录，Ukishima 看不到账号和密码"), c.dim)],
     );
+    let title = ours("2. Install it as an app", "2. 裝成應用程式（建議）", "2. 安装成应用（建议）");
+    if installed {
+        step(ui, &mut a, title, None, &[(ours("✓ Installed", "✓ 已安裝", "✓ 已安装"), c.good)]);
+    } else {
+        step(
+            ui,
+            &mut a,
+            title,
+            None,
+            &[
+                (ours("Keeps the music apart from the videos you watch", "音樂會和你看的其他影片分開", "音乐会和你看的其他视频分开"), c.dim),
+                (
+                    ours(
+                        "In that window of Edge, at the top right: ⋯ → More tools → Apps → Install this site as an app",
+                        "在 Edge 右上角按 ⋯ → 更多工具 → 應用程式 → 將此網站安裝為應用程式",
+                        "在 Edge 右上角按 ⋯ → 更多工具 → 应用 → 将此站点作为应用安装",
+                    ),
+                    c.text,
+                ),
+            ],
+        );
+    }
+    let title = ours("3. Add the extension for Edge", "3. 安裝 Edge 擴充功能（建議）", "3. 安装 Edge 扩展（建议）");
+    if st.edge {
+        step(ui, &mut a, title, None, &[(ours("✓ Connected", "✓ 已連上", "✓ 已连上"), c.good)]);
+    } else {
+        step(
+            ui,
+            &mut a,
+            title,
+            Some((ours("Open the store", "打開商店", "打开商店"), Act::EdgeSetup)),
+            &[
+                (ours("Changes playlists without opening a new window. Press \"Get\" there", "換歌單時不用再開新視窗。到商店按「取得」就好", "换歌单时不用再开新窗口。到商店按“获取”就好"), c.dim),
+                (
+                    ours(
+                        "It works on music.youtube.com only. It cannot see other pages, passwords or what you visited",
+                        "只能用在 music.youtube.com，看不到其他網頁、密碼和瀏覽紀錄",
+                        "只能用在 music.youtube.com，看不到其他网页、密码和浏览记录",
+                    ),
+                    c.dim,
+                ),
+            ],
+        );
+    }
 }
 /// Weather, calendar, limits: each with the one thing it needs.
 fn extras(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let words = |ui: &mut Ui, r: Rect, title: &str, sub: &str, w: f32| {
-        ui.card(r);
-        ui.text(title, rect(r.x + 16.0, r.y + 7.0, r.w - w - 32.0, 20.0), 13.5, 600, c.text);
-        ui.text(sub, rect(r.x + 16.0, r.y + 27.0, r.w - w - 32.0, 18.0), 12.0, 400, c.dim);
-    };
-    let press = |ui: &mut Ui, r: Rect, label: &str, act: Act| {
-        let w = ui.p.measure(label, 13.0, 600) + 28.0;
-        ui.button(rect(r.right() - w - 12.0, r.y + 10.0, w, 32.0), None, label, Kind::Normal, act);
-    };
-    let r = a.cut_top(60.0).inset(0.0, 4.0);
     match &st.cfg.weather.town {
-        Some(t) => words(ui, r, tr("Weather"), &format!("✓ {}", t.name), 0.0),
-        None => {
-            words(ui, r, tr("Weather"), ours("Windows finds the place, blurred to about 11 km", "由 Windows 定位，模糊到約 11 公里", "由 Windows 定位，模糊到约 11 公里"), 130.0);
-            press(ui, r, ours("Use my place", "用目前位置", "用当前位置"), Act::Town(smooth_core::feeds::Town::here()));
-        }
+        Some(t) => step(ui, &mut a, tr("Weather"), None, &[(&format!("✓ {}", t.name), c.good)]),
+        None => step(
+            ui,
+            &mut a,
+            tr("Weather"),
+            Some((ours("Use my place", "用目前位置", "用当前位置"), Act::Town(smooth_core::feeds::Town::here()))),
+            &[(ours("Windows finds the place, blurred to about 11 km", "由 Windows 定位，模糊到約 11 公里才查天氣", "由 Windows 定位，模糊到约 11 公里才查天气"), c.dim)],
+        ),
     }
     let n = st.cfg.feeds.calendars.len();
-    let r = a.cut_top(if n > 0 { 60.0 } else { 114.0 }).inset(0.0, 4.0);
-    if n > 0 {
-        words(ui, r, ours("Google Calendar", "Google 日曆", "Google 日历"), ours("✓ Added", "✓ 已加入", "✓ 已加入"), 0.0);
-    } else {
-        words(
-            ui,
-            r,
-            ours("Google Calendar", "Google 日曆", "Google 日历"),
-            ours("Choose yours there, copy its secret iCal address", "點左邊你的日曆，複製最下面「iCal 格式的私人網址」", "点左边你的日历，复制最下面“iCal 格式的私人网址”"),
-            104.0,
-        );
-        press(ui, r, ours("Open it", "開啟頁面", "打开页面"), Act::Url("https://calendar.google.com/calendar/r/settings".into()));
-        ui.field(
-            rect(r.x + 12.0, r.y + 54.0, r.w - 24.0, 36.0),
-            Field::Calendar,
-            ours("Paste it here and press Enter. It is like a key: keep it to yourself", "貼在這裡再按 Enter。它等於鑰匙，不要給別人", "粘贴在这里再按 Enter。它等于钥匙，不要给别人"),
-            None,
-            12.5,
-        );
+    let google = ours(
+        "Google: choose yours under \"Settings for my calendars\" on the left, then copy the secret address in iCal format",
+        "Google：從左側「我的日曆設定」選擇日曆，往下複製「非公開網址 (iCal 格式)」",
+        "Google：从左侧“我的日历的设置”选择日历，往下复制“iCal 格式的私密地址”",
+    );
+    let apple = ours(
+        "iCloud: share icon next to the calendar → Public Calendar → copy the link. Anyone who has that link can see the calendar",
+        "iCloud：按日曆旁的分享圖示 → 打開「公開行事曆」→ 拷貝連結。拿到連結的人都看得到這份行事曆",
+        "iCloud：按日历旁的共享图标 → 打开“公开日历”→ 拷贝链接。拿到链接的人都看得到这份日历",
+    );
+    let kept = ours("Only read, never changed. The address is encrypted on this PC", "只讀取，不會改你的行程；網址加密後只存在這台電腦", "只读取，不会改你的日程；网址加密后只存在这台电脑");
+    let w = a.w - 32.0;
+    let tall = |ui: &Ui, s: &str| ui.p.shared().measure(s, 12.0, 400, Some(w)).1 + 4.0;
+    let r = a.cut_top(40.0 + tall(ui, google) + tall(ui, apple) + tall(ui, kept) + 4.0 + 36.0 + 12.0);
+    a.cut_top(8.0);
+    ui.card(r);
+    let mut q = r.inset(16.0, 0.0);
+    let mut top = q.cut_top(40.0);
+    for (label, url) in [("iCloud", "https://www.icloud.com/calendar"), ("Google", "https://calendar.google.com/calendar/r/settings")] {
+        let w = ui.p.measure(label, 13.0, 600) + 28.0;
+        let b = top.cut_right(w);
+        ui.button(rect(b.x + 4.0, r.y + 7.0, w, 30.0), None, label, Kind::Normal, Act::Beside(url.into()));
+        top.cut_right(6.0);
     }
+    let title = if n > 0 {
+        ours("Calendar ✓ {} added", "行事曆 ✓ 已加入 {} 個", "日历 ✓ 已加入 {} 个").replace("{}", &n.to_string())
+    } else {
+        ours("Calendar", "行事曆", "日历").to_string()
+    };
+    ui.text(&title, top, 13.5, 600, c.text);
+    for (t, color) in [(google, c.text), (apple, c.text), (kept, c.dim)] {
+        let l = q.cut_top(tall(ui, t));
+        ui.para(t, l, 12.0, color);
+    }
+    q.cut_top(4.0);
+    let hint = ours("Paste the address here and press Enter", "把網址貼在這裡，再按 Enter", "把网址粘贴在这里，再按 Enter");
+    ui.field(rect(r.x + 12.0, q.y, r.w - 24.0, 36.0), Field::Calendar, hint, None, 12.5);
     // Only what there is on this computer.
-    let r = a.cut_top(60.0).inset(0.0, 4.0);
     let (claude, codex) = (st.found.claude, st.found.codex);
     if claude || codex {
+        let r = a.cut_top(52.0);
         let names = [claude.then_some("Claude"), codex.then_some("Codex")].into_iter().flatten().collect::<Vec<_>>().join(ours(" and ", "、", "、"));
         let on = (!claude || st.cfg.ai.claude) && (!codex || st.cfg.ai.codex);
         ui.card(r);
-        ui.text(tr("AI limits"), rect(r.x + 16.0, r.y + 7.0, r.w - 92.0, 20.0), 13.5, 600, c.text);
+        ui.text(tr("AI limits"), rect(r.x + 16.0, r.y + 6.0, r.w - 92.0, 20.0), 13.5, 600, c.text);
         let sub = ours("Reads what {} wrote down on this PC", "讀 {} 在這台電腦留下的用量紀錄", "读取 {} 在这台电脑留下的用量记录").replace("{}", &names);
-        ui.text(&sub, rect(r.x + 16.0, r.y + 27.0, r.w - 92.0, 18.0), 12.0, 400, c.dim);
+        ui.text(&sub, rect(r.x + 16.0, r.y + 26.0, r.w - 92.0, 18.0), 12.0, 400, c.dim);
         ui.toggle(r, 16.0, 16.0, on, tr("AI limits"), Act::Set(Rc::new(move |c| c.show_limits(!on, claude, codex))));
+    }
+}
+/// The parts of the bar, each with what it is good for, and how to move them.
+fn parts(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let all = [
+        (Island::Music, ours("Playlists and playing", "選歌單、暫停、換歌", "选歌单、暂停、换歌")),
+        (Island::Desktops, ours("Change desktops", "切換虛擬桌面", "切换虚拟桌面")),
+        (Island::Cpu, ours("What keeps the PC busy", "哪個程式最忙", "哪个程序最忙")),
+        (Island::Memory, ours("How much is in use", "用了多少", "用了多少")),
+        (Island::Gpu, ours("Load and temperature", "用量和溫度", "用量和温度")),
+        (Island::Disk, ours("Space that is left", "剩下多少空間", "剩下多少空间")),
+        (Island::Network, ours("Speed up and down", "上傳和下載速度", "上传和下载速度")),
+        (Island::ScreenTime, ours("How long in which app", "今天各程式用多久", "今天各程序用多久")),
+        (Island::Wallpaper, ours("Change the picture", "換桌布", "换壁纸")),
+        (Island::ShowDesktop, ours("Show the desktop", "一鍵看到桌面", "一键看到桌面")),
+    ];
+    for pair in all.chunks(2) {
+        let line = a.cut_top(46.0);
+        a.cut_top(5.0);
+        for ((i, what), r) in pair.iter().zip(line.columns(2, 6.0)) {
+            let on = st.cfg.bar.order.contains(i);
+            let name = super::settings::island_name(*i);
+            ui.card(r);
+            ui.text(name, rect(r.x + 14.0, r.y + 5.0, r.w - 76.0, 19.0), 13.0, 600, c.text);
+            ui.text(what, rect(r.x + 14.0, r.y + 23.0, r.w - 76.0, 17.0), 11.5, 400, c.dim);
+            ui.toggle(r, 14.0, 16.0, on, name, super::settings::switch_island(*i, on));
+        }
+    }
+    a.cut_top(5.0);
+    for (gl, t) in [
+        (g::EDIT, ours("To arrange them, hold one on the bar and drag it sideways", "想換位置：在工具列上按住區塊，左右拖就好", "想换位置：在工具栏上按住区块，左右拖就好")),
+        (g::TODO, ours("Press the pill in the middle for to-dos, timers and focus sounds", "點中間的膠囊：待辦、計時器、專注聲音都在裡面", "点中间的胶囊：待办、计时器、专注声音都在里面")),
+    ] {
+        let mut l = a.cut_top(25.0);
+        ui.p.icon(gl, l.cut_left(20.0), 14.0, c.accent);
+        l.cut_left(10.0);
+        ui.text(t, l, 12.5, 400, c.text);
     }
 }
 fn head(ui: &mut Ui, a: &mut Rect, title: &str, sub: &str) {

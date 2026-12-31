@@ -1,4 +1,4 @@
-# Ukishima（浮島）2.0：安全與改動
+# Ukishima（浮島）2.1：安全與改動
 
 以 [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0（commit f8599a8）修改，2026-12-29 起；2.0 另外併入原作 0.7 的一部分錯誤修正和功能。授權同原作：GPL-3.0。與原作者無關，不是官方版本。
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | 連網 | 任何 https 網址 | 只有下面幾個，其他在連線前就擋下；不跟隨轉址（下載更新時除外）、不送 cookie、不登入（`crates/core/src/allow.rs`） |
 | 更新 | 每 6 小時詢問 GitHub，核對 GitHub 提供的雜湊值後替換程式 | 每天檢查一次，可以關掉。按下「立即更新」才下載，而且只收有這個專案簽章的檔案 |
-| 行事曆 | 任何 .ics 網址，明文存檔 | 只收 Google 日曆；網址和內容加密後才存檔 |
+| 行事曆 | 任何 .ics 網址，明文存檔 | 只收 Google 日曆和 iCloud 的公開行事曆；網址和內容加密後才存檔 |
 | 剪貼簿清單 | 明文存檔 | 加密後才存檔，圖片也是；你把圖片拖出去、打開、畫圖或傳到手機時，那一張會變回一般檔案 |
 | 剪貼簿保留多久 | 一直留著（文字 150 筆、圖片 60 張） | 數量相同，但重新開機後清空，釘選的除外 |
 | 天氣座標 | 小數三位 | 小數兩位（約一公里） |
@@ -28,6 +28,7 @@
 - `api.open-meteo.com/v1/forecast`、`geocoding-api.open-meteo.com/v1/search`：天氣。對方看得到你的 IP、搜尋的地名和城鎮座標。
 - `github.com/users/<名稱>/contributions`：公開的活動格子。不需要密碼或金鑰。
 - `calendar.google.com/calendar/ical/….ics`：Google 日曆，只能讀，不能改。
+- `p<數字>-caldav.icloud.com/published/2/…`（舊網址是 `-calendars`）：你自己在 iCloud 打開「公開行事曆」後給的連結，只能讀。
 - `lrclib.net/api/get`、`/api/search`：歌詞，按「一次設定好」或自己打開後才會查。送出歌名、歌手和長度，對方看得到你的 IP。瀏覽器裡播的東西，只有開著 YouTube Music 視窗時才會查。
 - `api.github.com/repos/LAI-GUAN-TING/ukishima/releases/latest`：新版通知，預設開，可以在設定 → 關於關掉。從 1.3 以前升級上來時會打開一次並告訴你，之後關掉就不會再自己打開。每天問一次最新的版本號，不送出任何關於你的資料，對方看得到你的 IP 和目前的版本。按「現在檢查」時也會問一次。
 - `github.com/LAI-GUAN-TING/ukishima/releases/download/v…/ukishima.exe` 和 `ukishima.sig`：只有按下「立即更新」時。GitHub 會轉到 `release-assets.githubusercontent.com` 或 `objects.githubusercontent.com` 下載，這是唯一會跟隨的轉址。
@@ -39,6 +40,7 @@
 
 - 打開 Win 鍵或 Alt+Tab 時，會安裝鍵盤掛鉤，按鍵都會先經過它（`crates/platform/src/keys.rs`）。它只判斷快捷鍵，不記錄。
 - Google 的私人網址等於鑰匙，拿到的人就看得到整份行事曆。外流時到 Google 日曆的設定按「重設」。
+- iCloud 沒有這種私人網址，只能用「公開行事曆」：拿到連結的人都看得到那份行事曆，要停用就到 iCloud 關掉它。Ukishima 不會要你的 Apple 帳號或密碼。
 - 不會自己更新，要你按下按鈕。原作修正的問題要由這個專案合併後才會有。
 
 ## 檔案

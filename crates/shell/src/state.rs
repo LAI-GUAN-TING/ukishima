@@ -270,6 +270,8 @@ pub enum Act {
     Recommend,
     /// Open YouTube Music in Edge, with the steps next to it.
     SignIn,
+    /// Open a page the setup needs, with the steps next to it.
+    Beside(String),
     /// Fetch the new version and put it in place.
     Update,
     ColorPicker,

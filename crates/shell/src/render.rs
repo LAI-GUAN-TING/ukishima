@@ -297,6 +297,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.feeds.calendars.clear();
             What::Welcome(4)
         }
+        "welcome5" => What::Welcome(5),
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => {

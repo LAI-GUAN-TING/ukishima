@@ -268,6 +268,21 @@ pub fn island_name(i: Island) -> &'static str {
     }
 }
 
+/// Take an island off the bar if it is there, or put it on.
+pub fn switch_island(i: Island, on: bool) -> Act {
+    Act::Set(Rc::new(move |c| {
+        if on {
+            c.bar.order.retain(|x| *x != i)
+        } else if i == Island::Music {
+            // Next to the pill, which shows what is playing.
+            let at = c.bar.order.iter().position(|x| *x == Island::Pill).map_or(0, |p| p + 1);
+            c.bar.order.insert(at, i)
+        } else {
+            c.bar.order.push(i)
+        }
+    }))
+}
+
 fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -342,22 +357,7 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
-                l.switch(
-                    island_name(i),
-                    "",
-                    on,
-                    Act::Set(Rc::new(move |c| {
-                        if on {
-                            c.bar.order.retain(|x| *x != i)
-                        } else if i == Island::Music {
-                            // Next to the pill, which shows what is playing.
-                            let at = c.bar.order.iter().position(|x| *x == Island::Pill).map_or(0, |p| p + 1);
-                            c.bar.order.insert(at, i)
-                        } else {
-                            c.bar.order.push(i)
-                        }
-                    })),
-                );
+                l.switch(island_name(i), "", on, switch_island(i, on));
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -657,19 +657,23 @@ fn rows(l: &mut List, p: Page) {
             }
             l.field(
                 tr("Add a calendar"),
-                ours("The secret address in iCal format of a Google Calendar", "Google 日曆的「iCal 格式的私人網址」", "Google 日历的“iCal 格式的私人网址”"),
+                ours(
+                    "Google: secret address in iCal format. iCloud: link of a public calendar",
+                    "Google 的「非公開網址 (iCal 格式)」，或 iCloud「公開行事曆」的連結",
+                    "Google 的“iCal 格式的私密地址”，或 iCloud“公开日历”的链接",
+                ),
                 Field::Calendar,
-                "https://calendar.google.com/calendar/ical/…",
+                "https://…",
             );
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
         Page::Privacy => {
             l.section(ours("Security", "安全", "安全"));
-            l.note(ours("No account and no tracking, and nothing is installed by itself. What you copied and your calendars are encrypted by Windows for this user before they are saved, except for copied pictures. After a restart of the PC, copies that are not pinned are cleared.", "沒有帳號和追蹤，也不會自己安裝任何東西。剪貼簿清單、行事曆網址和行事曆內容，都用 Windows 替這個使用者加密後才存檔；剪貼簿裡的圖片除外。電腦重新開機後，沒有釘選的剪貼簿內容會清空。", "没有账号和跟踪，也不会自己安装任何东西。剪贴板列表、日历网址和日历内容，都用 Windows 为这个用户加密后才保存；剪贴板里的图片除外。电脑重启后，没有固定的剪贴板内容会清空。"));
+            l.note(ours("No account and no tracking, and nothing is installed by itself. What you copied and your calendars are encrypted by Windows for this user before they are saved, pictures too. After a restart of the PC, copies that are not pinned are cleared.", "沒有帳號和追蹤，也不會自己安裝任何東西。剪貼簿清單、行事曆網址和行事曆內容，都用 Windows 替這個使用者加密後才存檔，剪貼簿裡的圖片也是。電腦重新開機後，沒有釘選的剪貼簿內容會清空。", "没有账号和跟踪，也不会自己安装任何东西。剪贴板列表、日历网址和日历内容，都用 Windows 为这个用户加密后才保存，剪贴板里的图片也是。电脑重启后，没有固定的剪贴板内容会清空。"));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(ours("It can reach only these places, and all but the last only once you set them up: Open-Meteo (weather), public activity on github.com, the iCal address of Google Calendar, lrclib.net (lyrics), the oembed page of youtube.com (names of playlists) and the newest release of Ukishima on github.com. Any other address is refused before connecting. Web searches go to your browser.", "只能連這幾個地方。除了最後一個，都是你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、Google 日曆的 iCal 網址、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）、github.com 上 Ukishima 的新版本。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。", "只能连接这几个地方。除了最后一个，都是设置后才会连接：Open-Meteo（天气）、github.com 的公开活动页、Google 日历的 iCal 网址、lrclib.net（歌词）、youtube.com 的 oembed（歌单名称）、github.com 上 Ukishima 的新版本。其他网址在连接前就会被拦下。网页搜索会交给你的浏览器。"));
+            l.note(ours("It can reach only these places, and all but the last only once you set them up: Open-Meteo (weather), public activity on github.com, the calendars you add from Google or iCloud, lrclib.net (lyrics), the oembed page of youtube.com (names of playlists) and the newest release of Ukishima on github.com. Any other address is refused before connecting. Web searches go to your browser.", "只能連這幾個地方。除了最後一個，都是你設定了才會連：Open-Meteo（天氣）、github.com 的公開活動頁、你加入的 Google 或 iCloud 行事曆、lrclib.net（歌詞）、youtube.com 的 oembed（歌單名稱）、github.com 上 Ukishima 的新版本。其他網址在連線前就會被擋下。網頁搜尋會交給你的瀏覽器。", "只能连接这几个地方。除了最后一个，都是设置后才会连接：Open-Meteo（天气）、github.com 的公开活动页、你加入的 Google 或 iCloud 日历、lrclib.net（歌词）、youtube.com 的 oembed（歌单名称）、github.com 上 Ukishima 的新版本。其他网址在连接前就会被拦下。网页搜索会交给你的浏览器。"));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

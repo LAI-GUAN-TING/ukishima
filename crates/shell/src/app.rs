@@ -2231,6 +2231,20 @@ impl App {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
             }
+            Msg::Calendar(url, true) => {
+                self.st.drafts.insert(Field::Calendar, TextBox::default());
+                self.set_field(None);
+                self.set(|c| {
+                    if !c.feeds.calendars.contains(&url) {
+                        c.feeds.calendars.push(url)
+                    }
+                });
+                self.say(ours("Calendar added", "已加入行事曆", "已加入日历"), "");
+            }
+            Msg::Calendar(_, false) => self.say(
+                ours("No calendar could be read there", "讀不到這個行事曆", "读不到这个日历"),
+                ours("Check the address and the connection, then press Enter again", "請確認網址和網路，再按一次 Enter", "请确认网址和网络，再按一次 Enter"),
+            ),
             Msg::Named(s, name) => {
                 let n = st.cfg.home.songs.len();
                 let name = name.unwrap_or_else(|| format!("{} {}", ours("Playlist", "歌單", "歌单"), n + 1));
@@ -2686,6 +2700,10 @@ impl App {
     fn kept(&self) -> Option<isize> {
         if self.greeting.is_some() {
             return self.greeting;
+        }
+        // Whoever arranges the bar wants to see it.
+        if let Some(p) = self.shown.panel.as_ref().filter(|p| p.what == What::Welcome(crate::views::welcome::BAR)) {
+            return Some(p.monitor);
         }
         if self.tucked.is_some() {
             return Some(self.nest);

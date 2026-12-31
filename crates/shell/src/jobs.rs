@@ -66,6 +66,8 @@ pub enum Msg {
     /// A song and what it is called, if YouTube says so.
     Named(smooth_core::songs::Song, Option<String>),
     Events(Vec<Event>),
+    /// Whether a calendar could be read at this address, before it is kept.
+    Calendar(String, bool),
     Github(Vec<(Date, u8, u32)>),
     /// For which song, and its lines.
     Lyrics(String, Option<Vec<smooth_core::lyrics::Line>>),
@@ -366,6 +368,14 @@ pub fn towns(link: &Link, name: &str) {
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
+}
+/// Is there a calendar at that address?
+pub fn try_calendar(link: &Link, url: String) {
+    let link = link.clone();
+    thread("calendar", move || {
+        let there = os::web::get(&url).is_ok_and(|t| t.contains("BEGIN:VCALENDAR"));
+        link.send(Msg::Calendar(url, there));
+    });
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
 pub fn calendars(link: &Link, urls: Vec<String>) {

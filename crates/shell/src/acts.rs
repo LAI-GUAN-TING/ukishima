@@ -58,6 +58,15 @@ impl App {
             self.say(tr("Virtual desktops"), tr("That did not work"));
         }
     }
+    /// The first setup makes room for a browser that is needed for it. Says whether it is open at all.
+    fn make_room(&mut self) -> bool {
+        let Some(What::Welcome(n)) = self.panel().cloned() else { return false };
+        let aside = n | crate::views::welcome::ASIDE;
+        if n != aside {
+            self.act(Act::Open(What::Welcome(aside)), self.keyboard());
+        }
+        true
+    }
     /// So many desktops further, but not past the last or the first one.
     pub fn next_desk(&mut self, by: isize) {
         let now = self.st.desks.shown as isize;
@@ -443,7 +452,9 @@ impl App {
             Act::EdgeSetup => match smooth_platform::edge::set_up(&util::data_dir()) {
                 Ok(()) => {
                     self.set(|c| c.home.edge = true);
-                    self.close(false);
+                    if !self.make_room() {
+                        self.close(false);
+                    }
                     self.expect();
                     util::thread("open", move || {
                         util::run("msedge.exe", smooth_platform::edge::STORE, false);
@@ -587,7 +598,7 @@ impl App {
             Act::SignIn => {
                 // Whoever was shown this needs no hint about it later.
                 self.set(|c| c.home.played = true);
-                self.act(Act::Open(What::Welcome(crate::views::welcome::ASIDE)), self.keyboard());
+                self.make_room();
                 if !self.run.hands_off {
                     self.expect();
                     util::thread("open", || {
@@ -597,6 +608,10 @@ impl App {
                         }
                     });
                 }
+            }
+            Act::Beside(url) => {
+                self.make_room();
+                self.act(Act::Url(url), at);
             }
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
@@ -806,25 +821,22 @@ impl App {
             }
             Field::Calendar => {
                 let url = text.replacen("webcal://", "https://", 1);
-                if url.starts_with("http://") {
-                    self.say(tr("Only addresses that start with https:// work"), "");
-                } else if url.starts_with("https://") && !url.starts_with(smooth_core::allow::CALENDAR) {
+                if url.is_empty() {
+                    return;
+                }
+                if !smooth_core::allow::calendar(&url) {
                     self.say(
-                        ours("Only Google Calendar is accepted", "只接受 Google 日曆", "只接受 Google 日历"),
+                        ours("Only Google and iCloud are accepted", "只接受 Google 日曆和 iCloud 行事曆", "只接受 Google 日历和 iCloud 日历"),
                         ours(
-                            "Paste the secret address in iCal format. It begins with https://calendar.google.com/calendar/ical/",
-                            "請貼上「iCal 格式的私人網址」，開頭是 https://calendar.google.com/calendar/ical/",
-                            "请粘贴“iCal 格式的私人网址”，开头是 https://calendar.google.com/calendar/ical/",
+                            "Google: the secret address in iCal format. iCloud: the link of a public calendar",
+                            "Google 貼「非公開網址 (iCal 格式)」，iCloud 貼「公開行事曆」的連結",
+                            "Google 粘贴“iCal 格式的私密地址”，iCloud 粘贴“公开日历”的链接",
                         ),
                     );
-                } else if url.starts_with("https://") {
-                    clear(self);
-                    self.set_field(None);
-                    self.set(|c| {
-                        if !c.feeds.calendars.contains(&url) {
-                            c.feeds.calendars.push(url)
-                        }
-                    });
+                } else {
+                    // Kept only once it has been read.
+                    self.say(ours("Reading the calendar…", "正在讀取行事曆…", "正在读取日历…"), "");
+                    jobs::try_calendar(&self.link, url);
                 }
             }
             Field::Limits => {

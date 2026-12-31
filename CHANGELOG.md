@@ -1,5 +1,19 @@
 # Changes
 
+## Ukishima 2.1
+
+New
+
+- Public calendars of iCloud, next to those of Google.
+- The first setup also offers the extension for Edge, and shows what can be on the bar and how to arrange it. It moves aside while a browser
+  is needed, and says what stays on this computer.
+
+Better
+
+- The steps for the address of a Google calendar say what Google says now. An address is tried first, and kept only if there is a calendar.
+- Islands can be dragged along the bar while the settings are open.
+- The page about privacy no longer says that copied pictures are not encrypted: they are, since 2.0.
+
 ## Ukishima 2.0 (2026-12-31)
 
 New
