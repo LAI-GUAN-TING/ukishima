@@ -54,12 +54,23 @@ pub fn draw(ui: &mut Ui, step: u8) {
             a.cut_top(62.0);
             ui.text(&tr("This is {}").replace("{}", smooth_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
             a.cut_top(4.0);
+            // Looked at again from the settings: nothing here may change what somebody has set up.
+            let again = st.cfg.general.welcomed;
+            let look = ours(
+                "A look at what there is. Your settings stay as they are unless you change something on the way.",
+                "帶你看一遍有哪些功能。沒有改到的設定都會維持原樣。",
+                "带你看一遍有哪些功能。没有改到的设置都会保持原样。",
+            );
             let h = ui.para(
-                ours(
-                    "One press turns all of this on. You can change it later, and when you quit, your taskbar comes back.",
-                    "按一下就全部打開。之後都能在設定裡改，結束後原本的工作列會恢復。",
-                    "按一下就全部打开。之后都能在设置里改，退出后原来的任务栏会恢复。",
-                ),
+                if again {
+                    look
+                } else {
+                    ours(
+                        "One press turns all of this on. You can change it later, and when you quit, your taskbar comes back.",
+                        "按一下就全部打開。之後都能在設定裡改，結束後原本的工作列會恢復。",
+                        "按一下就全部打开。之后都能在设置里改，退出后原来的任务栏会恢复。",
+                    )
+                },
                 a,
                 14.0,
                 c.dim,
@@ -84,6 +95,10 @@ pub fn draw(ui: &mut Ui, step: u8) {
             }
             a.cut_top(12.0);
             promise(ui, a.cut_top(100.0));
+            if again {
+                ui.button(next, None, ours("Start", "開始", "开始"), Kind::Primary, Act::Open(What::Welcome(1)));
+                return;
+            }
             ui.button(next, None, ours("Set it all up", "一次設定好", "一次设置好"), Kind::Primary, Act::Recommend);
             foot.cut_right(8.0);
             ui.button(foot.cut_right(130.0), None, ours("Let me choose", "我自己選", "我自己选"), Kind::Quiet, Act::Open(What::Welcome(1)));

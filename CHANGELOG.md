@@ -5,6 +5,7 @@
 New
 
 - Public calendars of iCloud, next to those of Google.
+- The setup can be looked at again under Settings → About. Nothing changes unless something is changed there.
 - The first setup also offers the extension for Edge, and shows what can be on the bar and how to arrange it. It moves aside while a browser
   is needed, and says what stays on this computer.
 

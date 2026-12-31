@@ -289,6 +289,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
         "welcome0" => What::Welcome(0),
+        "welcome-again" => {
+            st.cfg.general.welcomed = true;
+            What::Welcome(0)
+        }
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
         "welcome3" => What::Welcome(3),

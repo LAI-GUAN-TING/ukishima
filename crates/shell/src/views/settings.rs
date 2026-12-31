@@ -689,6 +689,12 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.news,
                 |c| c.general.news ^= true,
             );
+            l.button(
+                ours("Setup guide", "設定導覽", "设置向导"),
+                ours("Music, calendars and what is on the bar, step by step", "一步一步看：音樂、行事曆、工具列要放什麼", "一步一步看：音乐、日历、工具栏要放什么"),
+                ours("Look again", "重看一遍", "再看一遍"),
+                Act::Open(What::Welcome(0)),
+            );
             let newer = st.update.newer().map(|r| tr("Ukishima {} is here").replace("{}", &r.version.to_string()));
             l.button(newer.as_deref().unwrap_or(tr("Look for a new one")), "", if newer.is_some() { tr("Open") } else { ours("Look now", "現在檢查", "现在检查") }, Act::Open(What::Update));
             let sub = if st.crashed {
