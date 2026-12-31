@@ -3,8 +3,13 @@
 use smooth_platform::wins;
 use std::process::Command;
 use std::time::{Duration, Instant};
+use windows::core::w;
+use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SystemParametersInfoW, SM_CXSCREEN, SM_CYSCREEN, SPIF_SENDCHANGE, SPI_SETCLIENTAREAANIMATION};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, PostMessageW, SystemParametersInfoW, GWL_EXSTYLE, SM_CXSCREEN, SM_CYSCREEN, SPIF_SENDCHANGE,
+    SPI_SETCLIENTAREAANIMATION, WM_MOUSEMOVE, WS_EX_TRANSPARENT,
+};
 
 /// Whoever picks a playlist wants to hear it and not to see a window, whatever happens. On a computer that nobody is
 /// signed in on, and that has no loudspeaker, a lot does.
@@ -113,6 +118,71 @@ fn a_new_version_steps_in_and_says_hello() {
     assert_eq!(files, (two, one, false));
     assert!(ended, "the first one ended badly");
     assert!(seen.iter().filter(|s| s.1 > 400).count() >= 8, "nobody saw it say hello");
+}
+
+/// Snow lies on the bar, falls where the pointer goes over it, and gathers again. Pictures are kept where `UKISHIMA_FRAMES` says.
+#[test]
+#[ignore]
+fn snow_falls_where_it_is_brushed() {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, Some(1 as _), SPIF_SENDCHANGE).unwrap();
+    }
+    let data = std::env::temp_dir().join(format!("ukishima-snow-{}", std::process::id()));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("config.toml"), "[general]\nwelcomed = true\nreplace_taskbar = true\n[bar]\nedge = \"bottom\"\nhide = \"never\"\n[look]\nseason = \"winter\"\n").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ukishima")).env("SMOOTH_HOME", &data).env("SMOOTH_TEST", "1").spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(9));
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    let part = (0, h - 84, w, 84);
+    let dir = std::env::var_os("UKISHIMA_FRAMES").map(|d| std::path::PathBuf::from(d).join("snow"));
+    let take = |name: &str| {
+        let p = wins::snap(part).unwrap();
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).unwrap();
+            smooth_platform::image::save_png(&d.join(format!("{name}.png")), &p).unwrap();
+        }
+        p
+    };
+    // Nearly white, in the upper part of the picture where the bar begins.
+    let snow = |p: &smooth_platform::image::Pixels| p.bgra[..(w * 4 * 40) as usize].chunks(4).filter(|c| c[0] > 235 && c[1] > 235 && c[2] > 225).count();
+    let before = snow(&take("0-lying"));
+    // The window that takes the pointer is the one of the two that is not transparent for it.
+    let input = unsafe {
+        let mut at = None;
+        loop {
+            let Ok(x) = FindWindowExW(None, at, w!("SmoothShell"), None) else { panic!("there is no bar") };
+            if GetWindowLongPtrW(x, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 == 0 && IsWindowVisible(x).as_bool() {
+                break x;
+            }
+            at = Some(x);
+        }
+    };
+    let mut r = Default::default();
+    unsafe { GetWindowRect(input, &mut r).unwrap() };
+    println!("{before} of snow, the bar is at {r:?}");
+    let y = r.bottom - 48 - r.top;
+    let mut least = before;
+    for (i, x) in (r.left..r.right).step_by(14).enumerate() {
+        let at = ((y as u32) << 16 | (x - r.left) as u32 & 0xffff) as isize;
+        unsafe { PostMessageW(Some(input), WM_MOUSEMOVE, WPARAM(0), LPARAM(at)).unwrap() };
+        std::thread::sleep(Duration::from_millis(16));
+        if i % 8 == 7 {
+            least = least.min(snow(&take(&format!("1-brushed-{i:03}"))));
+        }
+    }
+    std::thread::sleep(Duration::from_millis(900));
+    least = least.min(snow(&take("2-fallen")));
+    std::thread::sleep(Duration::from_secs(9));
+    take("3-gathering");
+    std::thread::sleep(Duration::from_secs(7));
+    let after = snow(&take("4-again"));
+    Command::new(env!("CARGO_BIN_EXE_ukishima")).arg("--quit").env("SMOOTH_HOME", &data).status().unwrap();
+    let _ = child.wait();
+    println!("{before} before, {least} at least, {after} after");
+    assert!(before > 1500, "there is no snow");
+    assert!(least < before / 2, "it did not fall");
+    assert!(after > before * 9 / 10, "it did not come back");
 }
 
 /// Whoever puts the window away sees where it goes. Pictures of that are kept where `UKISHIMA_FRAMES` says.

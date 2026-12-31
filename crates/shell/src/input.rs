@@ -64,6 +64,7 @@ impl App {
                 // Automatic checks only pretend to have a pointer, so Windows says it is not here.
                 if matches!(self.grab, Grab::None) && !self.run.hands_off {
                     if let Some(n) = self.index(h) {
+                        self.screens[n].sweep(&self.st, self.motion, None);
                         self.point(n, None);
                     }
                 }
@@ -112,6 +113,7 @@ impl App {
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         match &self.grab {
             Grab::None => {
+                self.screens[n].sweep(&self.st, self.motion, Some((x, y)));
                 self.point(n, Some((x, y)));
                 self.point_clip();
             }
@@ -426,6 +428,9 @@ impl App {
         // Letting go always counts, whatever the island has become since.
         if !down || island && !self.motion.reduced {
             let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.glass.press(down, on));
+            if let (true, Slot::Bar(i)) = (down, slot) {
+                self.screens[n].shake(i, self.motion, 0.35);
+            }
         }
     }
 

@@ -316,6 +316,11 @@ fn rows(l: &mut List, p: Page) {
             }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+            l.pick(
+                ours("Season", "季節裝飾", "季节装饰"),
+                ours("Snow on the bar from December to February. Brush it off with the pointer", "12 月到 2 月工具列會積雪，用滑鼠掃過會掉下來", "12 月到 2 月工具栏会积雪，用鼠标扫过会掉下来"),
+                picks!(cfg.look.season, look.season; tr("Automatic") => Season::Auto, ours("Winter", "冬天", "冬天") => Season::Winter, ours("Off", "關閉", "关闭") => Season::Off),
+            );
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));

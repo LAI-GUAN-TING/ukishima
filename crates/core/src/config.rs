@@ -57,10 +57,24 @@ choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
+choice!(
+    /// What the time of the year puts on the bar.
+    Season { Auto, Winter, Off }
+);
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
 
+impl Season {
+    /// Does snow lie in that month?
+    pub fn winter(self, month: u8) -> bool {
+        match self {
+            Season::Auto => matches!(month, 12 | 1 | 2),
+            Season::Winter => true,
+            Season::Off => false,
+        }
+    }
+}
 impl Size {
     pub fn factor(self) -> f32 {
         match self {
@@ -174,6 +188,7 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    pub season: Season,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -370,6 +385,7 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
+            season: Season::Auto,
         }
     }
 }

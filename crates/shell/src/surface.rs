@@ -6,6 +6,7 @@ use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
+use smooth_compose::snow::Snow;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
@@ -857,9 +858,30 @@ pub struct Surface {
     old: Vec<(Page, Instant)>,
     /// Where it is or is heading, in units of the interface.
     pub rect: Rect,
+    /// What the winter left on it.
+    pub snow: Option<Snow>,
 }
 
 impl Surface {
+    /// Let snow lie on it, or take it off again. A panel has none, even one that has grown out of an island.
+    pub fn winter(&mut self, cx: &Cx, on: bool, seed: u32) -> Result<()> {
+        if !on {
+            if let Some(s) = self.snow.take() {
+                s.remove(&self.glass);
+            }
+            return Ok(());
+        }
+        let island = matches!(self.what, What::Island(_));
+        if self.snow.is_none() && island {
+            self.snow = Some(Snow::new(cx.gfx, &self.glass, cx.scale, seed)?);
+        }
+        let shape = self.shape(cx, self.rect);
+        let Some(s) = &mut self.snow else { return Ok(()) };
+        if island {
+            s.fit(shape.rect.w, shape.rect.h, shape.radius, cx.motion.flight().is_zero())?;
+        }
+        s.show(island, cx.motion.popover())
+    }
     /// `anchor`: the point that stays while the glass grows.
     pub fn new(cx: &Cx, style: &GlassStyle, overlay: (f32, f32), what: &What, r: Rect, anchor: (f32, f32)) -> Result<Surface> {
         let glass = Glass::new(cx.gfx, overlay)?;
@@ -868,7 +890,7 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r, snow: None };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)

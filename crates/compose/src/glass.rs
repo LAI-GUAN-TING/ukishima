@@ -367,6 +367,10 @@ impl Glass {
         }
         go(&self.root, h!("Offset.Y"), None, dy, on, Duration::ZERO)
     }
+    /// Keep something at the upper left corner, that far outside of it.
+    pub(crate) fn crown(&self, v: &Visual, dx: f32, dy: f32) -> Result<()> {
+        v.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {dx}, g.py - g.h * g.ay - {dy}, 0)")))?)
+    }
     /// The point that stays while the glass grows, for expressions about it.
     pub(crate) fn rest(&self, v: &Visual) -> Result<()> {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(h!("Vector3(g.px, g.py, 0)"))?;

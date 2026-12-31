@@ -44,6 +44,9 @@ pub struct Cargo {
     pub to: Option<Landing>,
 }
 
+/// How deep under the upper edge of an island the pointer still touches the snow.
+const SNOW_REACH: f32 = 15.0;
+
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(st: &State, w: &What) -> Option<Island> {
     if st.cfg.bar.floating_panels {
@@ -180,6 +183,8 @@ pub struct Overlay {
     hello: Option<ContainerVisual>,
     /// What is being dragged out of the stash.
     held: Option<Held>,
+    /// Where the pointer went over the snow last, and when.
+    swept: Option<(Island, f32, Instant)>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     pub side: Side,
     /// The pill is out without the others, so it takes the middle of the screen.
@@ -247,6 +252,7 @@ impl Overlay {
             window_flight: None,
             hello: None,
             held: None,
+            swept: None,
             region: vec![],
             side: Side::Here,
             alone: false,
@@ -432,6 +438,10 @@ impl Overlay {
                     }
                 }
             }
+        }
+        let winter = st.cfg.look.season.winter(st.today().m);
+        for (i, s) in &mut self.bar {
+            note(s.winter(&cx, winter, *i as u32 + 1));
         }
         if shut {
             self.freshen();
@@ -988,10 +998,32 @@ impl Overlay {
         self.shot_flight = Some(v);
         Some(time)
     }
+    /// The pointer goes over the bar, or has left it. Where it crosses the snow, that falls.
+    pub fn sweep(&mut self, st: &State, motion: Motion, at: Option<(f32, f32)>) {
+        let was = self.swept.take();
+        let Some((x, y)) = at.filter(|_| !motion.flight().is_zero()) else { return };
+        let Some((i, s)) = self.bar.iter().find(|(_, s)| s.snow.is_some() && x >= s.rect.x && x <= s.rect.right()) else { return };
+        self.swept = Some((*i, x, Instant::now()));
+        let last = was.filter(|w| w.0 == *i && w.2.elapsed() < Duration::from_millis(200)).map(|w| w.1);
+        // A quick pointer is inside before anyone sees it on the way. It comes from above only if the bar is at the bottom.
+        let entered = was.is_none_or(|w| w.0 != *i) && st.cfg.bar.edge == Edge::Bottom;
+        if y - s.rect.y < SNOW_REACH || entered {
+            if let Some(snow) = &s.snow {
+                snow.brush((last.unwrap_or(x) - s.rect.x) * self.scale, (x - s.rect.x) * self.scale);
+            }
+        }
+    }
+    /// An island gets a push, and about that part of its snow falls.
+    pub fn shake(&self, i: Island, motion: Motion, part: f32) {
+        if let Some(s) = self.surface(Slot::Bar(i)).and_then(|s| s.snow.as_ref()).filter(|_| !motion.flight().is_zero()) {
+            s.shake(part);
+        }
+    }
     /// Something has landed in an island: it gives way for a moment.
     pub fn land(&self, i: Island, motion: Motion) {
         if let Some(s) = self.surface(Slot::Bar(i)).filter(|_| !motion.reduced && self.side.shows(i)) {
             let _ = s.glass.press(true, None).and_then(|_| s.glass.press(false, motion.bounce()));
+            self.shake(i, motion, 0.8);
         }
     }
     /// For games: not even the thread at the edge stays.

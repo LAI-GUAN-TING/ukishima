@@ -1,5 +1,12 @@
 # Changes
 
+## Ukishima 2.2
+
+New
+
+- From December to February snow lies on the bar. It falls where the pointer goes over it and when an island gets a push, and gathers again after
+  a while. Settings → Look turns it off, or on for the whole year. Nothing moves when Windows is told to show no animations.
+
 ## Ukishima 2.1
 
 New
