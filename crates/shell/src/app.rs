@@ -88,6 +88,8 @@ pub enum Tick {
     Greet,
     /// That is done.
     Greeted,
+    /// It may snow a little.
+    Flurry,
     /// How full are the batteries of what is connected by Bluetooth?
     Batteries,
     /// A song was picked in its window, which can go down now.
@@ -1007,12 +1009,21 @@ impl App {
                     // The bar may have stayed for it.
                     self.after(Tick::Look, 500);
                 }
+                self.later(Tick::Flurry, 1500);
                 if std::mem::take(&mut self.st.updated) && self.st.toast.is_none() {
                     self.say_update(&tr("Ukishima is now {}").replace("{}", &Version::own().to_string()), tr("Click to see what is new"));
                 }
                 if !self.st.cfg.general.welcomed && !self.run.hands_off && self.panel().is_none() {
                     self.open(What::Welcome(0), None, None);
                 }
+            }
+            Tick::Flurry => {
+                if self.visible && !self.game {
+                    for s in &mut self.screens {
+                        s.flurry(&self.st, self.motion, None);
+                    }
+                }
+                self.later(Tick::Flurry, 10 * 60 * 1000);
             }
             Tick::Caught => {
                 self.caught += 1;

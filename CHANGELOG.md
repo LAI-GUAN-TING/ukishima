@@ -6,6 +6,9 @@ New
 
 - From December to February snow lies on the bar. It falls where the pointer goes over it and when an island gets a push, and gathers again after
   a while. Settings → Look turns it off, or on for the whole year. Nothing moves when Windows is told to show no animations.
+- A flurry brings the snow back, and now and then there is one just so. It always ends, and does not begin while the battery is saved.
+- In December small lights hang on the bar and glow with the music, and the pill wears a hat.
+- The card that says hello is dressed for the season too.
 
 ## Ukishima 2.1
 

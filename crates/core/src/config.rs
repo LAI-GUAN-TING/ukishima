@@ -59,7 +59,7 @@ choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(
     /// What the time of the year puts on the bar.
-    Season { Auto, Winter, Off }
+    Season { Auto, Winter, Christmas, Off }
 );
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
@@ -70,9 +70,13 @@ impl Season {
     pub fn winter(self, month: u8) -> bool {
         match self {
             Season::Auto => matches!(month, 12 | 1 | 2),
-            Season::Winter => true,
+            Season::Winter | Season::Christmas => true,
             Season::Off => false,
         }
+    }
+    /// Are there lights and a hat as well?
+    pub fn christmas(self, month: u8) -> bool {
+        self == Season::Christmas || self == Season::Auto && month == 12
     }
 }
 impl Size {
@@ -601,6 +605,13 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn seasons() {
+        use super::Season::*;
+        assert!((1..=12).all(|m| !Off.winter(m) && !Off.christmas(m) && Winter.winter(m) && !Winter.christmas(m) && Christmas.winter(m) && Christmas.christmas(m)));
+        assert_eq!((1..=12).filter(|m| Auto.winter(*m)).collect::<Vec<_>>(), [1, 2, 12]);
+        assert_eq!((1..=12).filter(|m| Auto.christmas(*m)).collect::<Vec<_>>(), [12]);
+    }
     use super::*;
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {

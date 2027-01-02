@@ -318,8 +318,8 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.pick(
                 ours("Season", "季節裝飾", "季节装饰"),
-                ours("Snow on the bar from December to February. Brush it off with the pointer", "12 月到 2 月工具列會積雪，用滑鼠掃過會掉下來", "12 月到 2 月工具栏会积雪，用鼠标扫过会掉下来"),
-                picks!(cfg.look.season, look.season; tr("Automatic") => Season::Auto, ours("Winter", "冬天", "冬天") => Season::Winter, ours("Off", "關閉", "关闭") => Season::Off),
+                ours("Snow from December to February, with lights in December. Brush it off with the pointer", "12 月到 2 月會積雪，12 月再加上小燈和聖誕帽。用滑鼠掃過，雪會掉下來", "12 月到 2 月会积雪，12 月再加上小灯和圣诞帽。用鼠标扫过，雪会掉下来"),
+                picks!(cfg.look.season, look.season; tr("Automatic") => Season::Auto, ours("Winter", "冬天", "冬天") => Season::Winter, ours("Christmas", "聖誕", "圣诞") => Season::Christmas, ours("Off", "關閉", "关闭") => Season::Off),
             );
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));

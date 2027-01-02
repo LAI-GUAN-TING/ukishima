@@ -46,6 +46,8 @@ pub struct Cargo {
 
 /// How deep under the upper edge of an island the pointer still touches the snow.
 const SNOW_REACH: f32 = 15.0;
+/// How high above the bar flakes come into sight.
+const SKY: f32 = 78.0;
 
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(st: &State, w: &What) -> Option<Island> {
@@ -185,6 +187,9 @@ pub struct Overlay {
     held: Option<Held>,
     /// Where the pointer went over the snow last, and when.
     swept: Option<(Island, f32, Instant)>,
+    /// Snow in the air lies behind the islands. Above which of them it falls, and until when.
+    air: ContainerVisual,
+    flurries: Vec<(Island, ShapeVisual, Instant)>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     pub side: Side,
     /// The pill is out without the others, so it takes the middle of the screen.
@@ -215,6 +220,8 @@ impl Overlay {
         let glow = st.pal.accent;
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
         root.Children()?.InsertAtTop(&touch.visual)?;
+        let air = c.CreateContainerVisual()?;
+        root.Children()?.InsertAtTop(&air)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
@@ -253,6 +260,8 @@ impl Overlay {
             hello: None,
             held: None,
             swept: None,
+            air,
+            flurries: vec![],
             region: vec![],
             side: Side::Here,
             alone: false,
@@ -439,9 +448,10 @@ impl Overlay {
                 }
             }
         }
-        let winter = st.cfg.look.season.winter(st.today().m);
+        let (season, month) = (st.cfg.look.season, st.today().m);
         for (i, s) in &mut self.bar {
-            note(s.winter(&cx, winter, *i as u32 + 1));
+            note(s.winter(&cx, season.winter(month), *i as u32 + 1));
+            note(s.christmas(&cx, season.christmas(month)));
         }
         if shut {
             self.freshen();
@@ -790,6 +800,7 @@ impl Overlay {
     pub fn levels(&self, v: &[f32; 5], time: Duration) {
         for (_, s) in &self.bar {
             s.page.levels(v, time);
+            s.dance(v);
         }
     }
     pub fn has_wave(&self) -> bool {
@@ -944,7 +955,7 @@ impl Overlay {
         let (w, h) = (views::welcome::HELLO.0 * k, views::welcome::HELLO.1 * k);
         let from = rect(((self.m.w as f32 - w) / 2.0).round(), ((self.m.h as f32 - h) * 0.45).round(), w, h);
         let small = (pill.h * 0.7 / h).min(pill.w * 0.8 / w);
-        let v = smooth_compose::play::greet(&self.gfx, k, from, pill.center(w * small, h * small), motion.flight().is_zero(), time, |p| views::welcome::hello(p, &st.pal, st.updated)).ok()?;
+        let v = smooth_compose::play::greet(&self.gfx, k, from, pill.center(w * small, h * small), motion.flight().is_zero(), time, |p| views::welcome::hello(p, st)).ok()?;
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.hello = Some(v);
         self.raise();
@@ -1008,8 +1019,35 @@ impl Overlay {
         // A quick pointer is inside before anyone sees it on the way. It comes from above only if the bar is at the bottom.
         let entered = was.is_none_or(|w| w.0 != *i) && st.cfg.bar.edge == Edge::Bottom;
         if y - s.rect.y < SNOW_REACH || entered {
-            if let Some(snow) = &s.snow {
-                snow.brush((last.unwrap_or(x) - s.rect.x) * self.scale, (x - s.rect.x) * self.scale);
+            let fell = s.snow.as_ref().map_or(0, |snow| snow.brush((last.unwrap_or(x) - s.rect.x) * self.scale, (x - s.rect.x) * self.scale));
+            if fell > 0 {
+                let i = *i;
+                s.hop(motion.flight());
+                // New snow has to come from somewhere.
+                self.flurry(st, motion, Some(i));
+            }
+        }
+    }
+    /// It snows for a moment above one island, or all of them, if snow lies there and it is not snowing yet.
+    pub fn flurry(&mut self, st: &State, motion: Motion, only: Option<Island>) {
+        if motion.flight().is_zero() || st.battery.as_ref().is_some_and(|b| b.saver) {
+            return;
+        }
+        let (k, now) = (self.scale, Instant::now());
+        let list: Vec<(Island, Rect)> = self
+            .bar
+            .iter()
+            .filter(|(i, s)| only.is_none_or(|o| o == *i) && s.snow.is_some() && self.side.shows(*i) && matches!(s.what, What::Island(_)) && !self.flurries.iter().any(|f| f.0 == *i))
+            .map(|(i, s)| (*i, s.rect))
+            .collect();
+        for (i, r) in list {
+            // At the top of the screen there is no sky, so it falls out from under the bar.
+            let area = if st.cfg.bar.edge == Edge::Bottom { rect(r.x, r.y - SKY, r.w, SKY + 4.0) } else { rect(r.x, r.bottom() - 4.0, r.w, SKY) };
+            let seed = st.now as u32 ^ (i as u32) << 24;
+            if let Ok((v, time)) = smooth_compose::snow::flurry(&self.gfx, px(area, k), k, seed, Duration::from_secs(7)) {
+                if self.air.Children().and_then(|c| c.InsertAtTop(&v)).is_ok() {
+                    self.flurries.push((i, v, now + time));
+                }
             }
         }
     }
@@ -1024,6 +1062,7 @@ impl Overlay {
         if let Some(s) = self.surface(Slot::Bar(i)).filter(|_| !motion.reduced && self.side.shows(i)) {
             let _ = s.glass.press(true, None).and_then(|_| s.glass.press(false, motion.bounce()));
             self.shake(i, motion, 0.8);
+            s.hop(motion.flight());
         }
     }
     /// For games: not even the thread at the edge stays.
@@ -1084,6 +1123,14 @@ impl Overlay {
             now < *t
         });
         soon(self.fading_drags.iter().map(|f| f.1).min());
+        let air = &self.air;
+        self.flurries.retain(|(_, v, t)| {
+            if now >= *t {
+                let _ = air.Children().and_then(|c| c.Remove(v));
+            }
+            now < *t
+        });
+        soon(self.flurries.iter().map(|f| f.2).min());
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
             win::visible(self.show, false);

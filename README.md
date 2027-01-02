@@ -99,6 +99,7 @@
 
 - 暫時關掉，回到原本的工作列：`restore.bat`。
 - 移除：`uninstall.bat`，它會問你要不要連設定一起刪，之後刪掉整個資料夾。擴充功能到 `edge://extensions` 移除。
+- 12 月到 2 月工具列會積雪，12 月還有小燈和聖誕帽。不想要就到設定 → 外觀 → 季節裝飾關掉。
 - 工具列不見了：執行 `restore.bat`，再打開 `ukishima.exe`。
 - 找不到某個設定：設定左上角可以搜尋。設定存在 `%LOCALAPPDATA%\Ukishima`。
 - 回報問題：設定 → 關於 →「回報問題」，或直接到 [Issues](https://github.com/LAI-GUAN-TING/ukishima/issues)，中英文都可以。

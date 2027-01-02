@@ -185,6 +185,43 @@ fn snow_falls_where_it_is_brushed() {
     assert!(after > before * 9 / 10, "it did not come back");
 }
 
+/// Lights, a hat and a flurry, as they are at Christmas.
+#[test]
+#[ignore]
+fn christmas_hangs_on_the_bar() {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, Some(1 as _), SPIF_SENDCHANGE).unwrap();
+    }
+    let data = std::env::temp_dir().join(format!("ukishima-yule-{}", std::process::id()));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("config.toml"), "[general]\nwelcomed = true\nreplace_taskbar = true\n[bar]\nedge = \"bottom\"\nhide = \"never\"\n[look]\nseason = \"christmas\"\n").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ukishima")).env("SMOOTH_HOME", &data).env("SMOOTH_TEST", "1").env("UKISHIMA_GREET", "1").spawn().unwrap();
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    let dir = std::env::var_os("UKISHIMA_FRAMES").map(|d| std::path::PathBuf::from(d).join("yule"));
+    let since = Instant::now();
+    let (mut red, mut card) = (0, 0);
+    let mut n = 0;
+    while since.elapsed() < Duration::from_secs(14) {
+        let all = wins::snap((0, 0, w, h)).unwrap();
+        // Red of the hat: on the card in the middle first, then on the pill.
+        let count = |from: i32, to: i32| all.bgra[(from * w * 4) as usize..(to * w * 4) as usize].chunks(4).filter(|c| c[2] > 200 && c[1] < 70 && c[0] < 80).count();
+        card = card.max(count(h / 4, h * 2 / 3));
+        red = count(h - 90, h);
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).unwrap();
+            smooth_platform::image::save_png(&d.join(format!("{n:03}-{:05}.png", since.elapsed().as_millis())), &all).unwrap();
+        }
+        n += 1;
+        std::thread::sleep(Duration::from_millis(350));
+    }
+    Command::new(env!("CARGO_BIN_EXE_ukishima")).arg("--quit").env("SMOOTH_HOME", &data).status().unwrap();
+    let _ = child.wait();
+    println!("red: {card} on the card, {red} on the bar");
+    assert!(card > 100, "the card has no hat");
+    assert!(red > 100, "the pill has no hat");
+}
+
 /// Whoever puts the window away sees where it goes. Pictures of that are kept where `UKISHIMA_FRAMES` says.
 #[test]
 #[ignore]

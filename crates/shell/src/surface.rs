@@ -7,9 +7,10 @@ use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::snow::Snow;
+use smooth_compose::yule::{Hat, Lights};
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
-use smooth_core::config::Edge;
+use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -860,6 +861,8 @@ pub struct Surface {
     pub rect: Rect,
     /// What the winter left on it.
     pub snow: Option<Snow>,
+    lights: Option<Lights>,
+    hat: Option<Hat>,
 }
 
 impl Surface {
@@ -882,6 +885,53 @@ impl Surface {
         }
         s.show(island, cx.motion.popover())
     }
+    /// The same with lights, and a hat for the pill.
+    pub fn christmas(&mut self, cx: &Cx, on: bool) -> Result<()> {
+        if !on {
+            if let Some(l) = self.lights.take() {
+                l.remove(&self.glass);
+            }
+            if let Some(h) = self.hat.take() {
+                h.remove(&self.glass);
+            }
+            return Ok(());
+        }
+        let island = matches!(self.what, What::Island(_));
+        if self.lights.is_none() && island {
+            self.lights = Some(Lights::new(cx.gfx, &self.glass, cx.scale)?);
+        }
+        // At the top of the screen there is no room for it.
+        if self.hat.is_none() && self.what == What::Island(Island::Pill) && cx.st.cfg.bar.edge == Edge::Bottom {
+            self.hat = Some(Hat::new(cx.gfx, &self.glass, cx.scale)?);
+        } else if cx.st.cfg.bar.edge != Edge::Bottom {
+            if let Some(h) = self.hat.take() {
+                h.remove(&self.glass);
+            }
+        }
+        let shape = self.shape(cx, self.rect);
+        if let Some(l) = &mut self.lights {
+            if island {
+                l.fit(shape.rect.w, shape.rect.h, shape.radius)?;
+            }
+            l.show(island, cx.motion.popover())?;
+        }
+        if let Some(h) = &self.hat {
+            h.check()?;
+            h.show(island, cx.motion.popover())?;
+        }
+        Ok(())
+    }
+    pub fn dance(&self, levels: &[f32; 5]) {
+        if let Some(l) = &self.lights {
+            let _ = l.dance(levels);
+        }
+    }
+    /// The hat jumps.
+    pub fn hop(&self, time: Duration) {
+        if let Some(h) = &self.hat {
+            let _ = h.hop(time);
+        }
+    }
     /// `anchor`: the point that stays while the glass grows.
     pub fn new(cx: &Cx, style: &GlassStyle, overlay: (f32, f32), what: &What, r: Rect, anchor: (f32, f32)) -> Result<Surface> {
         let glass = Glass::new(cx.gfx, overlay)?;
@@ -890,7 +940,7 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r, snow: None };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r, snow: None, lights: None, hat: None };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)

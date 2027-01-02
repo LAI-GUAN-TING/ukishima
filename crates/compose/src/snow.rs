@@ -2,13 +2,15 @@
 //! another. Everything runs in the compositor, and nothing is drawn again while it lies still.
 use crate::gfx::Gfx;
 use crate::glass::{fade, span, ui_color, Glass};
+use crate::Painter;
 use smooth_shapes::color::Color;
+use smooth_shapes::Rect;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::UI::Composition::*;
-use windows_numerics::Vector2;
+use windows_numerics::{Vector2, Vector3};
 
 /// From one heap to the next, in units of the interface.
 const PITCH: f32 = 7.5;
@@ -227,6 +229,62 @@ impl Snow {
         size.SetDuration(span(all))?;
         p.StartAnimation(h!("Offset"), &way)?;
         p.StartAnimation(h!("Scale"), &size)
+    }
+}
+/// A short flurry above a piece of the bar: flakes come down over `area`, in pixels of the overlay, and are gone at its
+/// lower edge. Says how long it takes until nothing of it is left. Nothing goes on for ever, since that would keep the
+/// graphics card awake.
+pub fn flurry(gfx: &Gfx, area: Rect, k: f32, seed: u32, spread: Duration) -> Result<(ShapeVisual, Duration)> {
+    let c = &gfx.compositor;
+    let v = c.CreateShapeVisual()?;
+    let side = 16.0 * k;
+    v.SetOffset(Vector3 { X: area.x - side, Y: area.y, Z: 0.0 })?;
+    v.SetSize(Vector2 { X: area.w + 2.0 * side, Y: area.h })?;
+    let white = c.CreateColorBrushWithColor(ui_color(Color { r: 0.97, g: 0.985, b: 1.0, a: 0.92 }))?;
+    let n = ((area.w / (24.0 * k)).round() as u32).clamp(3, 48);
+    for i in 0..n {
+        let any = |j: u32| chance(seed, i * 7 + j);
+        let r = (1.0 + 1.5 * any(0)) * k;
+        let geo = c.CreateEllipseGeometry()?;
+        geo.SetRadius(Vector2 { X: r, Y: r })?;
+        let s = c.CreateSpriteShapeWithGeometry(&geo)?;
+        s.SetFillBrush(&white)?;
+        let x = side + area.w * (i as f32 + any(1)) / n as f32;
+        let (sway, drift) = ((any(2) - 0.5) * 2.0 * side, (any(3) - 0.5) * side);
+        // Small ones are further away, and slower.
+        let time = Duration::from_secs_f32(4.6 - 1.6 * any(0) + any(4));
+        let wait = spread.mul_f32(any(5));
+        let way = c.CreateVector2KeyFrameAnimation()?;
+        let linear = c.CreateLinearEasingFunction()?;
+        for (t, x, y) in [(0.0, x, 0.0), (0.35, x + sway * 0.6, area.h * 0.35), (0.7, x + drift - sway * 0.2, area.h * 0.7), (1.0, x + drift, area.h - r)] {
+            way.InsertKeyFrameWithEasingFunction(t, Vector2 { X: x, Y: y }, &linear)?;
+        }
+        let size = c.CreateVector2KeyFrameAnimation()?;
+        for (t, v) in [(0.0, 0.0), (0.18, 1.0), (0.92, 1.0), (1.0, 0.0)] {
+            size.InsertKeyFrame(t, Vector2 { X: v, Y: v })?;
+        }
+        for (name, a) in [(h!("Offset"), &way), (h!("Scale"), &size)] {
+            a.SetDuration(span(time))?;
+            a.SetDelayTime(span(wait))?;
+            a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
+            s.StartAnimation(name, a)?;
+        }
+        v.Shapes()?.Append(&s)?;
+    }
+    Ok((v, spread + Duration::from_millis(5700)))
+}
+/// Snow on the upper edge of something that is painted, and does not move.
+pub fn paint(p: &Painter, r: Rect, radius: f32, seed: u32) {
+    let size = (r.w, r.h, radius);
+    for (more, col) in [(1.0, Color { r: 0.36, g: 0.48, b: 0.66, a: 0.55 }), (0.0, Color { r: 0.96, g: 0.98, b: 1.0, a: 1.0 })] {
+        let mut x = radius * 0.3;
+        let mut i = 0;
+        while x <= r.w - radius * 0.3 {
+            let big = 3.4 + 2.2 * chance(seed, i);
+            p.circle(r.x + x, r.y + slope(x, size) + 0.6, big + more, col);
+            x += 4.0;
+            i += 1;
+        }
     }
 }
 /// Lie there, whole, whatever it was doing.

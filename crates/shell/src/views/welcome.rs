@@ -10,7 +10,9 @@ use std::rc::Rc;
 
 pub const SIZE: (f32, f32) = (520.0, 500.0);
 /// The card that says hello when the program is started by hand.
-pub const HELLO: (f32, f32) = (300.0, 104.0);
+pub const HELLO: (f32, f32) = (300.0, 114.0);
+/// The part of it above the card, for what lies or sits on it.
+const HEAD: f32 = 10.0;
 
 /// Added to a page: moved into the corner while the browser is open.
 pub const ASIDE: u8 = 16;
@@ -24,16 +26,29 @@ pub fn next(step: u8) -> Act {
     }
 }
 
-pub fn hello(p: &Painter, c: &Palette, updated: bool) {
-    let a = p.area();
+pub fn hello(p: &Painter, st: &State) {
+    let (c, updated) = (&st.pal, st.updated);
+    let (season, month) = (st.cfg.look.season, st.today().m);
+    let mut a = p.area();
+    a.cut_top(HEAD);
     p.fill(a, 26.0, c.solid);
     p.stroke(a, 26.0, 1.0, c.rim);
-    drops(p, c, rect(28.0, a.cy() - 24.0, 48.0, 48.0));
+    if season.winter(month) {
+        for (x, y, r) in [(276.0, 34.0, 2.2), (252.0, 52.0, 1.5), (284.0, 66.0, 1.6), (262.0, 92.0, 2.0), (232.0, 98.0, 1.4), (226.0, 30.0, 1.3), (14.0, 88.0, 1.6), (86.0, 98.0, 1.3)] {
+            p.circle(x, y, r, c.text.alpha(0.55));
+        }
+        smooth_compose::snow::paint(p, a, 26.0, 5);
+    }
+    let logo = rect(28.0, a.cy() - 24.0, 48.0, 48.0);
+    drops(p, c, logo);
+    if season.christmas(month) {
+        smooth_compose::yule::hat(p, logo.x - 7.0, logo.y - 20.0);
+    }
     let x = 98.0;
-    p.text(smooth_core::APP, rect(x, 23.0, a.w - x - 20.0, 34.0), Ui::style(25.0, 600, c.text, Align::Left));
+    p.text(smooth_core::APP, rect(x, a.y + 23.0, a.w - x - 20.0, 34.0), Ui::style(25.0, 600, c.text, Align::Left));
     let own = smooth_core::release::Version::own().to_string();
     let line = if updated { ours("Updated to {}", "已更新到 {}", "已更新到 {}").replace("{}", &own) } else { ours("Welcome", "歡迎使用浮島", "欢迎使用浮岛").into() };
-    p.text(&line, rect(x, 57.0, a.w - x - 20.0, 22.0), Ui::style(14.0, 400, c.dim, Align::Left));
+    p.text(&line, rect(x, a.y + 57.0, a.w - x - 20.0, 22.0), Ui::style(14.0, 400, c.dim, Align::Left));
 }
 
 pub fn draw(ui: &mut Ui, step: u8) {

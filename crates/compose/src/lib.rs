@@ -8,6 +8,7 @@ pub mod parts;
 pub mod play;
 pub mod snow;
 pub mod thumbs;
+pub mod yule;
 
 pub use gfx::{Gfx, Layer};
 pub use glass::{Backdrop, Glass, GlassStyle, Shape};
